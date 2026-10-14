@@ -2,18 +2,21 @@ using UnityEngine;
 
 /// <summary>
 /// Mengontrol kamera 2D agar mengikuti pemain secara mulus dengan batas deadzone,
-/// serta memiliki BATAS KIRI dan KANAN (Camera Clamping).
-/// Saat kamera mencapai batas kiri/kanan, kamera akan berhenti sehingga karakter
-/// dapat berjalan hingga ke ujung pinggir layar kamera (tidak selalu terkunci di tengah).
+/// serta memiliki BATAS KIRI dan KANAN (Camera Clamping) untuk setiap gerbong.
+/// Nilai Min Camera X dan Max Camera X yang Anda atur di Inspector TIDAK AKAN di-reset saat Play!
 /// </summary>
 public class CameraFollow2D : MonoBehaviour
 {
-    public enum CameraClampMode
+    public enum CameraLimitMode
     {
-        [Tooltip("Otomatis membaca batas kamera dari TrainCarriage aktif di scene")]
-        AutoCarriage,
-        [Tooltip("Gunakan batas manual Min Camera X dan Max Camera X")]
-        Manual
+        [Tooltip("Gunakan Min Camera X dan Max Camera X sebagai jarak/offset dari tengah gerbong aktif. Nilai Anda TIDAK AKAN di-reset saat Play dan otomatis berlaku untuk semua gerbong!")]
+        CarriageOffset,
+
+        [Tooltip("Batas kamera dibaca dari komponen TrainCarriage masing-masing gerbong (atur di objek Gerbong)")]
+        FromTrainCarriage,
+
+        [Tooltip("Batas manual absolut (koordinat World X tetap). Nilai tidak akan berubah.")]
+        ManualWorldCoordinates
     }
 
     [Header("Target Pemain")]
@@ -44,16 +47,17 @@ public class CameraFollow2D : MonoBehaviour
     [Tooltip("Aktifkan batas kiri & kanan kamera agar kamera berhenti di batas tertentu dan karakter bisa mencapai ujung layar")]
     [SerializeField] private bool clampCamera = true;
 
-    [Tooltip("Mode pembatasan kamera:\n" +
-             "• AutoCarriage: Otomatis membaca batas dari gerbong aktif (TrainCarriage)\n" +
-             "• Manual: Menggunakan nilai Min Camera X & Max Camera X di bawah")]
-    [SerializeField] private CameraClampMode clampMode = CameraClampMode.AutoCarriage;
+    [Tooltip("Cara penentuan batas kamera:\n" +
+             "• CarriageOffset (Direkomendasikan): Min X & Max X di bawah dihitung dari tengah gerbong saat ini. Angka Anda tidak akan pernah di-reset!\n" +
+             "• FromTrainCarriage: Membaca batas CameraMinX & CameraMaxX dari objek TrainCarriage gerbong.\n" +
+             "• ManualWorldCoordinates: Menggunakan Min X & Max X sebagai koordinat world absolut.")]
+    [SerializeField] private CameraLimitMode limitMode = CameraLimitMode.CarriageOffset;
 
-    [Tooltip("Batas paling kiri kamera (koordinat world X)")]
-    [SerializeField] private float minCameraX = -2.5f;
+    [Tooltip("Batas kiri kamera (jarak dari tengah gerbong jika mode CarriageOffset, atau koordinat world X jika Manual)")]
+    [SerializeField] private float minCameraX = -4f;
 
-    [Tooltip("Batas paling kanan kamera (koordinat world X)")]
-    [SerializeField] private float maxCameraX = 1.5f;
+    [Tooltip("Batas kanan kamera (jarak dari tengah gerbong jika mode CarriageOffset, atau koordinat world X jika Manual)")]
+    [SerializeField] private float maxCameraX = 4f;
 
     [Tooltip("Gerbong aktif tempat kamera berada saat ini")]
     [SerializeField] private TrainCarriage currentCarriage;
@@ -73,9 +77,10 @@ public class CameraFollow2D : MonoBehaviour
     private Vector3 currentVelocity;
     private Vector3 desiredPosition;
 
-    public float MinCameraX => minCameraX;
-    public float MaxCameraX => maxCameraX;
+    public float MinCameraX { get => minCameraX; set => minCameraX = value; }
+    public float MaxCameraX { get => maxCameraX; set => maxCameraX = value; }
     public bool ClampCamera { get => clampCamera; set => clampCamera = value; }
+    public CameraLimitMode LimitMode { get => limitMode; set => limitMode = value; }
 
     private void Awake()
     {
@@ -156,33 +161,48 @@ public class CameraFollow2D : MonoBehaviour
             if (playerObj != null) target = playerObj.transform;
         }
 
-        // 3. Cari otomatis gerbong aktif dan update batas kamera
-        if (clampMode == CameraClampMode.AutoCarriage)
+        // 3. Cari otomatis gerbong aktif
+        Vector3 targetPos = (target != null) ? target.position : transform.position;
+        TrainCarriage initialCarriage = FindCarriageForPosition(targetPos);
+        if (initialCarriage != null)
         {
-            if (currentCarriage == null)
-            {
-                currentCarriage = FindCarriageForTarget();
-            }
-
-            if (currentCarriage != null)
-            {
-                UpdateLimitsFromCarriage(currentCarriage);
-            }
+            SetCarriage(initialCarriage);
         }
 
-        // 4. Inisialisasi posisi awal kamera
-        float startY = lockYAxis ? fixedYPosition : (target != null ? target.position.y + offset.y : transform.position.y);
-        float startX = (target != null) ? target.position.x + offset.x : transform.position.x;
-
-        ClampCameraPosition(ref startX, ref startY);
-
-        desiredPosition = new Vector3(startX, startY, offset.z);
-        transform.position = desiredPosition;
+        // 4. Inisialisasi posisi awal kamera seketika
+        SnapToTarget();
     }
 
     private void LateUpdate()
     {
         if (target == null) return;
+
+        // PENGAMAN OTOMATIS:
+        // Cek apakah target pemain berada di gerbong lain (misal setelah teleportasi atau jatuh)
+        if (currentCarriage != null)
+        {
+            float cX = (currentCarriage.BackgroundSprite != null) 
+                ? currentCarriage.BackgroundSprite.bounds.center.x 
+                : currentCarriage.transform.position.x;
+
+            // Jika target berada lebih dari 12 unit dari pusat gerbong saat ini, sinkronkan ke gerbong target!
+            if (Mathf.Abs(target.position.x - cX) > 12f)
+            {
+                TrainCarriage newCarriage = FindCarriageForPosition(target.position);
+                if (newCarriage != null && newCarriage != currentCarriage)
+                {
+                    SetCarriage(newCarriage);
+                }
+            }
+        }
+        else
+        {
+            TrainCarriage newCarriage = FindCarriageForPosition(target.position);
+            if (newCarriage != null)
+            {
+                SetCarriage(newCarriage);
+            }
+        }
 
         Vector3 currentPos = transform.position;
 
@@ -206,7 +226,7 @@ public class CameraFollow2D : MonoBehaviour
         }
 
         // 4. Batasi posisi kamera (Camera Clamping)
-        // Saat targetX mencapai minCameraX atau maxCameraX, kamera BERHENTI bergerak.
+        // Saat targetX mencapai batas kiri/kanan, kamera BERHENTI bergerak.
         // Pemain akan terus bergerak mendekati tepi layar kamera.
         ClampCameraPosition(ref targetX, ref targetY);
 
@@ -217,21 +237,60 @@ public class CameraFollow2D : MonoBehaviour
     }
 
     /// <summary>
+    /// Menghitung batas koordinat world X kamera saat ini berdasarkan mode yang aktif
+    /// </summary>
+    public void GetCurrentClampingBounds(out float minX, out float maxX)
+    {
+        if (limitMode == CameraLimitMode.ManualWorldCoordinates)
+        {
+            minX = minCameraX;
+            maxX = maxCameraX;
+        }
+        else if (limitMode == CameraLimitMode.CarriageOffset)
+        {
+            float centerX = 0f;
+            if (currentCarriage != null)
+            {
+                centerX = (currentCarriage.BackgroundSprite != null) 
+                    ? currentCarriage.BackgroundSprite.bounds.center.x 
+                    : currentCarriage.transform.position.x;
+            }
+            minX = centerX + minCameraX;
+            maxX = centerX + maxCameraX;
+        }
+        else // FromTrainCarriage
+        {
+            if (currentCarriage != null)
+            {
+                if (cam == null) cam = GetComponent<Camera>();
+                currentCarriage.GetCameraLimits(cam, out minX, out maxX);
+            }
+            else
+            {
+                minX = minCameraX;
+                maxX = maxCameraX;
+            }
+        }
+
+        // Pastikan min <= max
+        if (minX > maxX)
+        {
+            float temp = minX;
+            minX = maxX;
+            maxX = temp;
+        }
+    }
+
+    /// <summary>
     /// Membatasi pergerakan posisi X dan Y kamera agar tidak melebihi batas yang ditentukan
     /// </summary>
     private void ClampCameraPosition(ref float targetX, ref float targetY)
     {
         if (!clampCamera) return;
 
-        // Kunci posisi X pada rentang [minCameraX, maxCameraX]
-        if (minCameraX <= maxCameraX)
-        {
-            targetX = Mathf.Clamp(targetX, minCameraX, maxCameraX);
-        }
-        else
-        {
-            targetX = (minCameraX + maxCameraX) * 0.5f;
-        }
+        // Kunci posisi X pada rentang batas yang aktif
+        GetCurrentClampingBounds(out float minX, out float maxX);
+        targetX = Mathf.Clamp(targetX, minX, maxX);
 
         // Kunci posisi Y jika lockYAxis dinonaktifkan dan ada backgroundSprite
         if (!lockYAxis && backgroundSprite != null)
@@ -257,30 +316,39 @@ public class CameraFollow2D : MonoBehaviour
     }
 
     /// <summary>
-    /// Mencari TrainCarriage terdekat atau yang sedang ditempati oleh target saat ini
+    /// Mencari TrainCarriage yang mencakup atau paling dekat dengan posisi tertentu
     /// </summary>
-    private TrainCarriage FindCarriageForTarget()
+    public TrainCarriage FindCarriageForPosition(Vector3 pos)
     {
         TrainCarriage[] carriages = FindObjectsOfType<TrainCarriage>();
         if (carriages == null || carriages.Length == 0) return null;
 
-        Vector3 targetPos = (target != null) ? target.position : transform.position;
+        // 1. Utamakan gerbong yang melingkupi posisi target (berdasarkan bounds sprite)
+        foreach (var c in carriages)
+        {
+            if (c == null) continue;
+            SpriteRenderer bg = c.BackgroundSprite;
+            if (bg != null)
+            {
+                Bounds b = bg.bounds;
+                // Toleransi 6 unit agar spawn point di dekat pintu tetap terdeteksi
+                if (pos.x >= b.min.x - 6f && pos.x <= b.max.x + 6f)
+                {
+                    return c;
+                }
+            }
+        }
 
+        // 2. Fallback: Cari gerbong terdekat berdasarkan jarak horizontal
         TrainCarriage bestCarriage = null;
         float closestDist = float.MaxValue;
 
         foreach (var c in carriages)
         {
-            if (c.BackgroundSprite != null)
-            {
-                Bounds b = c.BackgroundSprite.bounds;
-                if (targetPos.x >= b.min.x - 2f && targetPos.x <= b.max.x + 2f)
-                {
-                    return c;
-                }
-            }
-
-            float dist = Mathf.Abs(c.transform.position.x - targetPos.x);
+            if (c == null) continue;
+            SpriteRenderer bg = c.BackgroundSprite;
+            float cx = (bg != null) ? bg.bounds.center.x : c.transform.position.x;
+            float dist = Mathf.Abs(cx - pos.x);
             if (dist < closestDist)
             {
                 closestDist = dist;
@@ -292,7 +360,7 @@ public class CameraFollow2D : MonoBehaviour
     }
 
     /// <summary>
-    /// Memperbarui batas gerak kamera dari komponen TrainCarriage
+    /// Memperbarui gerbong aktif dan menyinkronkan referensi background kamera
     /// </summary>
     public void UpdateLimitsFromCarriage(TrainCarriage carriage)
     {
@@ -304,28 +372,24 @@ public class CameraFollow2D : MonoBehaviour
             backgroundSprite = carriage.BackgroundSprite;
         }
 
-        if (cam == null) cam = GetComponent<Camera>();
-        carriage.GetCameraLimits(cam, out minCameraX, out maxCameraX);
+        // Jika mode FromTrainCarriage, tampilkan nilai dari gerbong
+        if (limitMode == CameraLimitMode.FromTrainCarriage)
+        {
+            if (cam == null) cam = GetComponent<Camera>();
+            carriage.GetCameraLimits(cam, out minCameraX, out maxCameraX);
+        }
 
-        Debug.Log($"[CameraFollow2D] Batas kamera diperbarui dari {carriage.CarriageName}: minX={minCameraX:F2}, maxX={maxCameraX:F2}");
+        GetCurrentClampingBounds(out float minX, out float maxX);
+        Debug.Log($"[CameraFollow2D] Gerbong aktif: {carriage.CarriageName} -> Batas World: minX={minX:F2}, maxX={maxX:F2}");
     }
 
     /// <summary>
-    /// Memperbarui gerbong aktif dan menyinkronkan batas kiri & kanan kamera
+    /// Memperbarui gerbong aktif dan menyinkronkan batas kiri & kanan kamera seketika
     /// </summary>
     public void SetCarriage(TrainCarriage newCarriage)
     {
         if (newCarriage == null) return;
-        currentCarriage = newCarriage;
-
-        if (clampMode == CameraClampMode.AutoCarriage)
-        {
-            UpdateLimitsFromCarriage(newCarriage);
-        }
-        else if (newCarriage.BackgroundSprite != null)
-        {
-            backgroundSprite = newCarriage.BackgroundSprite;
-        }
+        UpdateLimitsFromCarriage(newCarriage);
     }
 
     /// <summary>
@@ -355,21 +419,21 @@ public class CameraFollow2D : MonoBehaviour
     }
 
     /// <summary>
-    /// Mengatur batas manual kamera jika gerbong tidak memiliki background sprite terpisah
-    /// </summary>
-    public void SetManualBounds(float minX, float maxX)
-    {
-        SetCameraLimits(minX, maxX);
-        clampMode = CameraClampMode.Manual;
-    }
-
-    /// <summary>
     /// Menempatkan kamera secara instan ke posisi target tanpa animasi geser lambat (SmoothDamp)
     /// Sangat penting dipanggil saat layar hitam ketika pindah gerbong!
     /// </summary>
     public void SnapToTarget()
     {
         if (target == null) return;
+
+        // 1. Pastikan gerbong kamera sudah sinkron dengan posisi target saat ini
+        TrainCarriage carriageAtTarget = FindCarriageForPosition(target.position);
+        if (carriageAtTarget != null)
+        {
+            SetCarriage(carriageAtTarget);
+        }
+
+        // 2. Hitung posisi kamera yang sudah dibatasi
         float startY = lockYAxis ? fixedYPosition : target.position.y + offset.y;
         float startX = target.position.x + offset.x;
 
@@ -379,12 +443,15 @@ public class CameraFollow2D : MonoBehaviour
         transform.position = desiredPosition;
         currentVelocity = Vector3.zero;
 
-        // Beritahu ParallaxBackground agar tidak mengira teleportasi kamera sebagai gerakan gulir
+        // 3. Beritahu ParallaxBackground agar tidak mengira teleportasi kamera sebagai gerakan gulir
         ParallaxBackground[] parallaxes = FindObjectsOfType<ParallaxBackground>();
         foreach (var p in parallaxes)
         {
             if (p != null) p.ResetCameraTracking(transform.position);
         }
+
+        GetCurrentClampingBounds(out float minX, out float maxX);
+        Debug.Log($"[CameraFollow2D] SnapToTarget berhasil: X={startX:F2}, Rentang: [{minX:F2}, {maxX:F2}], Gerbong: {(currentCarriage != null ? currentCarriage.CarriageName : "None")}");
     }
 
     // Menampilkan visual batas kamera dan deadzone di Scene View
@@ -399,18 +466,19 @@ public class CameraFollow2D : MonoBehaviour
         if (clampCamera)
         {
             float currentY = transform.position.y;
+            GetCurrentClampingBounds(out float minX, out float maxX);
 
             // Batas Kiri Kamera
             Gizmos.color = new Color(1f, 0.8f, 0.2f, 0.9f);
-            Gizmos.DrawLine(new Vector3(minCameraX, currentY - 6f, 0), new Vector3(minCameraX, currentY + 6f, 0));
+            Gizmos.DrawLine(new Vector3(minX, currentY - 6f, 0), new Vector3(minX, currentY + 6f, 0));
 
             // Batas Kanan Kamera
             Gizmos.color = new Color(1f, 0.4f, 0.2f, 0.9f);
-            Gizmos.DrawLine(new Vector3(maxCameraX, currentY - 6f, 0), new Vector3(maxCameraX, currentY + 6f, 0));
+            Gizmos.DrawLine(new Vector3(maxX, currentY - 6f, 0), new Vector3(maxX, currentY + 6f, 0));
 
             // Garis Penghubung Rentang Kamera
             Gizmos.color = Color.yellow;
-            Gizmos.DrawLine(new Vector3(minCameraX, currentY, 0), new Vector3(maxCameraX, currentY, 0));
+            Gizmos.DrawLine(new Vector3(minX, currentY, 0), new Vector3(maxX, currentY, 0));
 
             // Tampilkan frame view kamera di posisi batas mentok kiri dan mentok kanan
             Camera c = (cam != null) ? cam : GetComponent<Camera>();
@@ -421,11 +489,11 @@ public class CameraFollow2D : MonoBehaviour
 
                 // Frame kamera saat mentok di kiri
                 Gizmos.color = new Color(1f, 0.8f, 0.2f, 0.25f);
-                Gizmos.DrawWireCube(new Vector3(minCameraX, currentY, 0), new Vector3(w, h, 0.1f));
+                Gizmos.DrawWireCube(new Vector3(minX, currentY, 0), new Vector3(w, h, 0.1f));
 
                 // Frame kamera saat mentok di kanan
                 Gizmos.color = new Color(1f, 0.4f, 0.2f, 0.25f);
-                Gizmos.DrawWireCube(new Vector3(maxCameraX, currentY, 0), new Vector3(w, h, 0.1f));
+                Gizmos.DrawWireCube(new Vector3(maxX, currentY, 0), new Vector3(w, h, 0.1f));
             }
         }
     }

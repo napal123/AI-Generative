@@ -169,6 +169,24 @@ public class CarriageDoor : MonoBehaviour
             targetCarriage = destinationDoor.GetComponentInParent<TrainCarriage>();
         }
 
+        // Fallback: Cari gerbong terdekat dari titik kedatangan jika referensi pintu belum terpasang
+        if (targetCarriage == null)
+        {
+            TrainCarriage[] allCarriages = FindObjectsOfType<TrainCarriage>();
+            float closest = float.MaxValue;
+            foreach (var c in allCarriages)
+            {
+                if (c == null) continue;
+                float cx = (c.BackgroundSprite != null) ? c.BackgroundSprite.bounds.center.x : c.transform.position.x;
+                float d = Mathf.Abs(cx - targetPos.x);
+                if (d < closest)
+                {
+                    closest = d;
+                    targetCarriage = c;
+                }
+            }
+        }
+
         // 3. Pastikan ScreenFader siap dan lakukan Fade to Black
         ScreenFader fader = ScreenFader.Instance ?? FindObjectOfType<ScreenFader>();
         if (fader == null)
@@ -187,12 +205,13 @@ public class CarriageDoor : MonoBehaviour
             // Perbarui batas horizontal gerak pemain untuk gerbong baru
             if (targetCarriage != null)
             {
+                player.SetCarriage(targetCarriage);
                 targetCarriage.GetPlayerLimits(out float minX, out float maxX);
                 player.SetHorizontalLimits(minX, maxX);
             }
         }
 
-        // Perbarui batas kamera
+        // Perbarui batas kamera dan langsung tempatkan kamera ke target di gerbong baru
         CameraFollow2D camFollow = Camera.main != null ? Camera.main.GetComponent<CameraFollow2D>() : FindObjectOfType<CameraFollow2D>();
         if (camFollow != null)
         {
@@ -200,11 +219,6 @@ public class CarriageDoor : MonoBehaviour
             {
                 camFollow.SetCarriage(targetCarriage);
             }
-            else if (targetCarriage != null && targetCarriage.BackgroundSprite != null)
-            {
-                camFollow.SetBackground(targetCarriage.BackgroundSprite);
-            }
-            // Langsung tempatkan kamera di posisi baru seketika (tanpa animasi geser lambat)
             camFollow.SnapToTarget();
         }
 

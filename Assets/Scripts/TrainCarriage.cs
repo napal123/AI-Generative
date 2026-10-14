@@ -41,7 +41,17 @@ public class TrainCarriage : MonoBehaviour
     [SerializeField] private Transform rightDoorSpawn;
 
     public string CarriageName => carriageName;
-    public SpriteRenderer BackgroundSprite => backgroundSprite;
+    public SpriteRenderer BackgroundSprite
+    {
+        get
+        {
+            if (backgroundSprite == null)
+            {
+                backgroundSprite = GetComponentInChildren<SpriteRenderer>();
+            }
+            return backgroundSprite;
+        }
+    }
     public Transform LeftDoorSpawn => leftDoorSpawn;
     public Transform RightDoorSpawn => rightDoorSpawn;
     public bool UseCustomCameraLimits => useCustomCameraLimits;
@@ -61,9 +71,10 @@ public class TrainCarriage : MonoBehaviour
     /// </summary>
     public void GetPlayerLimits(out float minX, out float maxX)
     {
-        if (autoCalculateLimitsFromBackground && backgroundSprite != null)
+        SpriteRenderer bg = BackgroundSprite;
+        if (autoCalculateLimitsFromBackground && bg != null)
         {
-            Bounds b = backgroundSprite.bounds;
+            Bounds b = bg.bounds;
             minX = b.min.x + edgeMargin;
             maxX = b.max.x - edgeMargin;
         }
@@ -80,7 +91,8 @@ public class TrainCarriage : MonoBehaviour
     /// </summary>
     public void GetCameraLimits(Camera cam, out float minCamX, out float maxCamX)
     {
-        float centerX = (backgroundSprite != null) ? backgroundSprite.bounds.center.x : transform.position.x;
+        SpriteRenderer bg = BackgroundSprite;
+        float centerX = (bg != null) ? bg.bounds.center.x : transform.position.x;
 
         if (useCustomCameraLimits)
         {
@@ -96,9 +108,9 @@ public class TrainCarriage : MonoBehaviour
         }
 
         // Jika auto:
-        if (backgroundSprite != null)
+        if (bg != null)
         {
-            Bounds b = backgroundSprite.bounds;
+            Bounds b = bg.bounds;
             float camHalfWidth = (cam != null && cam.orthographic) ? cam.orthographicSize * cam.aspect : 9.6f;
 
             float allowedMin = b.min.x + camHalfWidth;

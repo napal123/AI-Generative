@@ -282,15 +282,15 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 205a57691f5f0ca47b87a4aa2ab21788, type: 3}
   m_Name: 
   m_EditorClassIdentifier: 
-  carriageName: Gerbong 1 - Penumpang
+  carriageName: Gerbong 2 - Resto & Kafe
   backgroundSprite: {fileID: 19384660}
   autoCalculateLimitsFromBackground: 1
   edgeMargin: 1
   manualMinX: -8
   manualMaxX: 8
   useCustomCameraLimits: 1
-  cameraMinX: -2
-  cameraMaxX: 2
+  cameraMinX: -4
+  cameraMaxX: 4
   leftDoorSpawn: {fileID: 0}
   rightDoorSpawn: {fileID: 0}
 --- !u!114 &19384662
@@ -308,6 +308,7 @@ MonoBehaviour:
   cameraTransform: {fileID: 0}
   parallaxMultiplier: {x: 0.5, y: 0}
   infiniteHorizontal: 1
+  teleportThreshold: 5
 --- !u!4 &19384663
 Transform:
   m_ObjectHideFlags: 0
@@ -627,7 +628,7 @@ Transform:
   m_GameObject: {fileID: 165982057}
   serializedVersion: 2
   m_LocalRotation: {x: -0, y: -0, z: -0, w: 1}
-  m_LocalPosition: {x: 12.465, y: -8.335149, z: 0}
+  m_LocalPosition: {x: 12.465, y: -0.5, z: 0}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children:
@@ -813,7 +814,7 @@ Transform:
   m_GameObject: {fileID: 397048418}
   serializedVersion: 2
   m_LocalRotation: {x: -0, y: -0, z: -0, w: 1}
-  m_LocalPosition: {x: -12.465, y: -8.335149, z: 0}
+  m_LocalPosition: {x: -12.465, y: -0.5, z: 0}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children:
@@ -1064,9 +1065,9 @@ MonoBehaviour:
   smoothTime: 0.25
   offset: {x: 0, y: 0, z: -10}
   clampCamera: 1
-  clampMode: 0
-  minCameraX: -2.5
-  maxCameraX: 1.5
+  limitMode: 0
+  minCameraX: -5
+  maxCameraX: 4
   currentCarriage: {fileID: 1022332341}
   backgroundSprite: {fileID: 1022332338}
   autoFit1080p: 1
@@ -1819,7 +1820,7 @@ Transform:
   m_GameObject: {fileID: 788254048}
   serializedVersion: 2
   m_LocalRotation: {x: -0, y: -0, z: -0, w: 1}
-  m_LocalPosition: {x: 6.5127535, y: -4.3245955, z: -1}
+  m_LocalPosition: {x: 6.5127535, y: -4.83, z: -1}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children: []
@@ -2197,8 +2198,8 @@ MonoBehaviour:
   manualMinX: -8
   manualMaxX: 8
   useCustomCameraLimits: 1
-  cameraMinX: -2
-  cameraMaxX: 2
+  cameraMinX: -4
+  cameraMaxX: 4
   leftDoorSpawn: {fileID: 0}
   rightDoorSpawn: {fileID: 0}
 --- !u!4 &854678019
@@ -2617,8 +2618,10 @@ MonoBehaviour:
   acceleration: 50
   deceleration: 60
   useHorizontalLimits: 1
-  minX: -15
-  maxX: 15
+  limitMode: 1
+  minX: -12
+  maxX: 12
+  currentCarriage: {fileID: 1022332341}
   jumpForce: 14
   maxJumps: 1
   fallMultiplier: 2.5
@@ -2723,7 +2726,7 @@ Transform:
   m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
   m_LocalPosition: {x: -0.1025, y: -1.87, z: -1.38}
   m_LocalScale: {x: 0.8892, y: 0.8892, z: 0.8892}
-  m_ConstrainProportionsScale: 0
+  m_ConstrainProportionsScale: 1
   m_Children: []
   m_Father: {fileID: 0}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
@@ -2902,6 +2905,7 @@ MonoBehaviour:
   cameraTransform: {fileID: 0}
   parallaxMultiplier: {x: 0.5, y: 0}
   infiniteHorizontal: 1
+  teleportThreshold: 5
 --- !u!114 &1022332341
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -2921,8 +2925,8 @@ MonoBehaviour:
   manualMinX: -8
   manualMaxX: 8
   useCustomCameraLimits: 1
-  cameraMinX: -2
-  cameraMaxX: 2
+  cameraMinX: -4
+  cameraMaxX: 4
   leftDoorSpawn: {fileID: 0}
   rightDoorSpawn: {fileID: 0}
 --- !u!1 &1035207041
@@ -3245,7 +3249,7 @@ Transform:
   m_GameObject: {fileID: 1520191602}
   serializedVersion: 2
   m_LocalRotation: {x: -0, y: -0, z: -0, w: 1}
-  m_LocalPosition: {x: 2.9427538, y: -4.3245955, z: -1}
+  m_LocalPosition: {x: 2.9427538, y: -4.83, z: -1}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children: []
@@ -3551,9 +3555,9 @@ Transform:
   m_GameObject: {fileID: 1544293495}
   serializedVersion: 2
   m_LocalRotation: {x: -0, y: -0, z: -0, w: 1}
-  m_LocalPosition: {x: 3.47, y: -4.04, z: 0}
-  m_LocalScale: {x: 1, y: 1, z: 1}
-  m_ConstrainProportionsScale: 0
+  m_LocalPosition: {x: 3.47, y: -5.22, z: 0}
+  m_LocalScale: {x: 1.2, y: 1.2, z: 1.2}
+  m_ConstrainProportionsScale: 1
   m_Children: []
   m_Father: {fileID: 1022332339}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
@@ -4174,7 +4178,7 @@ Transform:
   m_GameObject: {fileID: 1957355873}
   serializedVersion: 2
   m_LocalRotation: {x: -0, y: -0, z: -0, w: 1}
-  m_LocalPosition: {x: 12.465, y: -8.335149, z: 0}
+  m_LocalPosition: {x: 12.465, y: -0.5, z: 0}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children:

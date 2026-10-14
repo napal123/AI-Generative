@@ -3,6 +3,18 @@ using UnityEngine;
 [RequireComponent(typeof(Rigidbody2D))]
 public class PlayerController2D : MonoBehaviour
 {
+    public enum PlayerLimitMode
+    {
+        [Tooltip("Gunakan Min X dan Max X di bawah sebagai jarak/offset dari tengah gerbong aktif (otomatis berlaku ke semua gerbong dan nilai Anda TIDAK AKAN di-reset saat Play!)")]
+        CarriageOffset,
+
+        [Tooltip("Batas manual absolut (koordinat World X tetap). Nilai tidak akan berubah.")]
+        ManualWorldCoordinates,
+
+        [Tooltip("Batas dibaca otomatis dari TrainCarriage di masing-masing gerbong.")]
+        FromTrainCarriage
+    }
+
     [Header("Movement")]
     [Tooltip("Kecepatan lari horizontal")]
     [SerializeField] private float moveSpeed = 8f;
@@ -13,10 +25,21 @@ public class PlayerController2D : MonoBehaviour
     [Header("Batas Gerak Kiri & Kanan (Horizontal Limits)")]
     [Tooltip("Centang untuk mengaktifkan batas pergerakan agar pemain tidak bisa lewat")]
     [SerializeField] private bool useHorizontalLimits = true;
-    [Tooltip("Batas posisi paling kiri (koordinat X)")]
-    [SerializeField] private float minX = -8f;
-    [Tooltip("Batas posisi paling kanan (koordinat X)")]
-    [SerializeField] private float maxX = 8f;
+
+    [Tooltip("Cara penentuan batas gerak pemain:\n" +
+             "• CarriageOffset (Direkomendasikan): Min X & Max X di bawah dihitung dari tengah gerbong saat ini. Angka Anda tidak akan pernah di-reset!\n" +
+             "• ManualWorldCoordinates: Menggunakan Min X & Max X sebagai koordinat world absolut (tetap).\n" +
+             "• FromTrainCarriage: Mengambil batas gerak dari komponen TrainCarriage di setiap gerbong.")]
+    [SerializeField] private PlayerLimitMode limitMode = PlayerLimitMode.CarriageOffset;
+
+    [Tooltip("Batas posisi paling kiri (jarak dari tengah gerbong jika mode CarriageOffset, atau koordinat world X jika Manual)")]
+    [SerializeField] private float minX = -5.5f;
+
+    [Tooltip("Batas posisi paling kanan (jarak dari tengah gerbong jika mode CarriageOffset, atau koordinat world X jika Manual)")]
+    [SerializeField] private float maxX = 5.5f;
+
+    [Tooltip("Gerbong aktif tempat pemain berada saat ini")]
+    [SerializeField] private TrainCarriage currentCarriage;
 
     [Header("Jump Physics")]
     [Tooltip("Kekuatan lompatan")]
@@ -69,6 +92,11 @@ public class PlayerController2D : MonoBehaviour
     // Status apakah pergerakan pemain sedang dikunci (misal saat transisi gerbong)
     public bool IsMovementLocked { get; set; } = false;
 
+    public float MinX { get => minX; set => minX = value; }
+    public float MaxX { get => maxX; set => maxX = value; }
+    public bool UseHorizontalLimits { get => useHorizontalLimits; set => useHorizontalLimits = value; }
+    public PlayerLimitMode LimitMode { get => limitMode; set => limitMode = value; }
+
     private void Awake()
     {
         rb = GetComponent<Rigidbody2D>();
@@ -90,59 +118,125 @@ public class PlayerController2D : MonoBehaviour
     }
 
     /// <summary>
-    /// Mengatur batas horizontal pemain secara otomatis berdasarkan batas gerbong awal
+    /// Menghitung batas koordinat world X pergerakan pemain saat ini
+    /// </summary>
+    public void GetCurrentLimits(out float activeMinX, out float activeMaxX)
+    {
+        if (limitMode == PlayerLimitMode.ManualWorldCoordinates)
+        {
+            activeMinX = minX;
+            activeMaxX = maxX;
+        }
+        else if (limitMode == PlayerLimitMode.CarriageOffset)
+        {
+            float centerX = 0f;
+            TrainCarriage carriage = currentCarriage != null ? currentCarriage : FindCarriageForTarget();
+            if (carriage != null)
+            {
+                centerX = (carriage.BackgroundSprite != null) 
+                    ? carriage.BackgroundSprite.bounds.center.x 
+                    : carriage.transform.position.x;
+            }
+            activeMinX = centerX + minX;
+            activeMaxX = centerX + maxX;
+        }
+        else // FromTrainCarriage
+        {
+            TrainCarriage carriage = currentCarriage != null ? currentCarriage : FindCarriageForTarget();
+            if (carriage != null)
+            {
+                carriage.GetPlayerLimits(out activeMinX, out activeMaxX);
+            }
+            else
+            {
+                activeMinX = minX;
+                activeMaxX = maxX;
+            }
+        }
+
+        if (activeMinX > activeMaxX)
+        {
+            float temp = activeMinX;
+            activeMinX = activeMaxX;
+            activeMaxX = temp;
+        }
+    }
+
+    /// <summary>
+    /// Mengatur batas horizontal pemain secara otomatis berdasarkan gerbong awal
     /// </summary>
     public void InitializeCarriageLimits()
     {
-        // 1. Cari gerbong yang paling dekat atau melingkupi pemain saat ini
-        TrainCarriage currentCarriage = null;
-        TrainCarriage[] carriages = FindObjectsOfType<TrainCarriage>();
+        currentCarriage = FindCarriageForTarget();
 
+        // Hanya perbarui nilai minX & maxX jika mode FromTrainCarriage aktif!
+        // Jika mode CarriageOffset atau ManualWorldCoordinates, nilai yang diketik user di Inspector TETAP AMAN dan TIDAK DIUBAH!
+        if (limitMode == PlayerLimitMode.FromTrainCarriage && currentCarriage != null)
+        {
+            currentCarriage.GetPlayerLimits(out minX, out maxX);
+        }
+
+        GetCurrentLimits(out float activeMinX, out float activeMaxX);
+        Debug.Log($"[PlayerController2D] Batas gerak aktif: minX={activeMinX:F2}, maxX={activeMaxX:F2} (Mode: {limitMode})");
+    }
+
+    /// <summary>
+    /// Mencari gerbong terdekat atau yang sedang ditempati pemain
+    /// </summary>
+    public TrainCarriage FindCarriageForTarget()
+    {
+        TrainCarriage[] carriages = FindObjectsOfType<TrainCarriage>();
+        if (carriages == null || carriages.Length == 0) return null;
+
+        // 1. Cek apakah posisi berada di dalam bounds background salah satu gerbong
+        foreach (var c in carriages)
+        {
+            if (c == null) continue;
+            SpriteRenderer bg = c.BackgroundSprite;
+            if (bg != null)
+            {
+                Bounds b = bg.bounds;
+                if (transform.position.x >= b.min.x - 4f && transform.position.x <= b.max.x + 4f)
+                {
+                    return c;
+                }
+            }
+        }
+
+        // 2. Fallback: Cari gerbong terdekat berdasarkan jarak horizontal
+        TrainCarriage bestCarriage = null;
         float closestDist = float.MaxValue;
         foreach (var c in carriages)
         {
-            if (c.BackgroundSprite != null)
-            {
-                Bounds b = c.BackgroundSprite.bounds;
-                if (transform.position.x >= b.min.x - 2f && transform.position.x <= b.max.x + 2f)
-                {
-                    currentCarriage = c;
-                    break;
-                }
-            }
-
-            float dist = Mathf.Abs(c.transform.position.x - transform.position.x);
+            if (c == null) continue;
+            SpriteRenderer bg = c.BackgroundSprite;
+            float cx = (bg != null) ? bg.bounds.center.x : c.transform.position.x;
+            float dist = Mathf.Abs(cx - transform.position.x);
             if (dist < closestDist)
             {
                 closestDist = dist;
-                currentCarriage = c;
+                bestCarriage = c;
             }
         }
 
-        if (currentCarriage != null)
+        return bestCarriage;
+    }
+
+    /// <summary>
+    /// Memperbarui gerbong aktif pemain saat berpindah gerbong
+    /// </summary>
+    public void SetCarriage(TrainCarriage newCarriage)
+    {
+        if (newCarriage == null) return;
+        currentCarriage = newCarriage;
+
+        if (limitMode == PlayerLimitMode.FromTrainCarriage)
         {
-            currentCarriage.GetPlayerLimits(out float cMinX, out float cMaxX);
-            SetHorizontalLimits(cMinX, cMaxX);
-            Debug.Log($"[PlayerController2D] Batas gerak awal diatur dari {currentCarriage.CarriageName}: minX={cMinX:F2}, maxX={cMaxX:F2}");
-            return;
+            newCarriage.GetPlayerLimits(out minX, out maxX);
         }
 
-        // 2. Fallback: Cari SpriteRenderer background terdekat jika TrainCarriage belum ada
-        SpriteRenderer[] srs = FindObjectsOfType<SpriteRenderer>();
-        foreach (var sr in srs)
-        {
-            string sName = sr.gameObject.name.ToLower();
-            if (sName.Contains("bg") || sName.Contains("background") || sName.Contains("kereta"))
-            {
-                Bounds b = sr.bounds;
-                if (transform.position.x >= b.min.x - 2f && transform.position.x <= b.max.x + 2f)
-                {
-                    SetHorizontalLimits(b.min.x + 1f, b.max.x - 1f);
-                    Debug.Log($"[PlayerController2D] Batas gerak awal diatur dari Sprite {sr.gameObject.name}: minX={minX:F2}, maxX={maxX:F2}");
-                    return;
-                }
-            }
-        }
+        GetCurrentLimits(out float activeMinX, out float activeMaxX);
+        Debug.Log($"[PlayerController2D] Pindah gerbong ke {newCarriage.CarriageName}: Batas aktif [{activeMinX:F2}, {activeMaxX:F2}]");
     }
 
     private void Update()
@@ -158,8 +252,8 @@ public class PlayerController2D : MonoBehaviour
         // 1. Baca input horizontal (-1 untuk kiri, 1 untuk kanan)
         horizontalInput = Input.GetAxisRaw("Horizontal");
 
-        // 2. Cek apakah karakter menyentuh tanah
-        CheckGround();
+        // 2. Pengecekan tanah
+        CheckGrounded();
 
         // 3. Coyote Time logic
         if (isGrounded)
@@ -228,8 +322,9 @@ public class PlayerController2D : MonoBehaviour
         // Cegah akselerasi jika pemain sudah berada di tepi batas
         if (useHorizontalLimits)
         {
-            if (transform.position.x <= minX && currentInput < 0) currentInput = 0;
-            if (transform.position.x >= maxX && currentInput > 0) currentInput = 0;
+            GetCurrentLimits(out float curMinX, out float curMaxX);
+            if (transform.position.x <= curMinX && currentInput < 0) currentInput = 0;
+            if (transform.position.x >= curMaxX && currentInput > 0) currentInput = 0;
         }
 
         float targetSpeed = currentInput * moveSpeed;
@@ -242,7 +337,8 @@ public class PlayerController2D : MonoBehaviour
         // Kunci posisi pemain agar tidak pernah menembus batas kiri dan kanan
         if (useHorizontalLimits)
         {
-            float clampedX = Mathf.Clamp(transform.position.x, minX, maxX);
+            GetCurrentLimits(out float curMinX, out float curMaxX);
+            float clampedX = Mathf.Clamp(transform.position.x, curMinX, curMaxX);
             if (Mathf.Abs(transform.position.x - clampedX) > 0.001f)
             {
                 transform.position = new Vector3(clampedX, transform.position.y, transform.position.z);
@@ -267,34 +363,36 @@ public class PlayerController2D : MonoBehaviour
 
     private void Jump()
     {
-        // Reset kecepatan vertikal agar lompatan terasa konsisten
         rb.velocity = new Vector2(rb.velocity.x, jumpForce);
-        coyoteCounter = 0f;
         remainingJumps--;
+        coyoteCounter = 0f;
     }
 
-    private void CheckGround()
+    private void CheckGrounded()
     {
-        Vector2 checkPos = GetGroundCheckPosition();
-        isGrounded = Physics2D.OverlapCircle(checkPos, groundCheckRadius, groundLayer);
-    }
+        Vector2 checkPos = (groundCheckPoint != null) 
+            ? (Vector2)groundCheckPoint.position 
+            : (Vector2)transform.position + groundCheckOffset;
 
-    private Vector2 GetGroundCheckPosition()
-    {
-        if (groundCheckPoint != null)
+        // Jika groundLayer belum di-assign (0 / Nothing), fallback deteksi semua collider kecuali pemain sendiri
+        if (groundLayer.value == 0)
         {
-            return groundCheckPoint.position;
+            Collider2D col = Physics2D.OverlapCircle(checkPos, groundCheckRadius);
+            isGrounded = (col != null && col.gameObject != gameObject && !col.isTrigger);
         }
-        return (Vector2)transform.position + groundCheckOffset;
+        else
+        {
+            isGrounded = Physics2D.OverlapCircle(checkPos, groundCheckRadius, groundLayer);
+        }
     }
 
     private void HandleFlip()
     {
-        if (horizontalInput > 0.01f && !isFacingRight)
+        if (horizontalInput > 0 && !isFacingRight)
         {
             Flip();
         }
-        else if (horizontalInput < -0.01f && isFacingRight)
+        else if (horizontalInput < 0 && isFacingRight)
         {
             Flip();
         }
@@ -310,9 +408,8 @@ public class PlayerController2D : MonoBehaviour
         }
         else
         {
-            // Membalik orientasi menggunakan scale X (ikut membalik child object)
             Vector3 currentScale = transform.localScale;
-            currentScale.x *= -1f;
+            currentScale.x = Mathf.Abs(currentScale.x) * (isFacingRight ? 1 : -1);
             transform.localScale = currentScale;
         }
     }
@@ -342,20 +439,27 @@ public class PlayerController2D : MonoBehaviour
         {
             Gizmos.color = Color.yellow;
             float currentY = transform.position.y;
-            // Garis batas kiri (minX)
-            Gizmos.DrawLine(new Vector3(minX, currentY - 5f, 0), new Vector3(minX, currentY + 5f, 0));
-            // Garis batas kanan (maxX)
-            Gizmos.DrawLine(new Vector3(maxX, currentY - 5f, 0), new Vector3(maxX, currentY + 5f, 0));
+            GetCurrentLimits(out float activeMinX, out float activeMaxX);
+
+            // Garis batas kiri
+            Gizmos.DrawLine(new Vector3(activeMinX, currentY - 5f, 0), new Vector3(activeMinX, currentY + 5f, 0));
+            // Garis batas kanan
+            Gizmos.DrawLine(new Vector3(activeMaxX, currentY - 5f, 0), new Vector3(activeMaxX, currentY + 5f, 0));
+            // Garis penghubung
+            Gizmos.DrawLine(new Vector3(activeMinX, currentY, 0), new Vector3(activeMaxX, currentY, 0));
         }
     }
 
     /// <summary>
-    /// Mengatur batas pergerakan horizontal (minX dan maxX) untuk gerbong yang sedang dimasuki
+    /// Mengatur batas pergerakan horizontal (minX dan maxX) untuk gerbong yang sedang dimasuki (kompatibilitas backward)
     /// </summary>
     public void SetHorizontalLimits(float newMinX, float newMaxX)
     {
-        minX = newMinX;
-        maxX = newMaxX;
+        if (limitMode == PlayerLimitMode.FromTrainCarriage)
+        {
+            minX = newMinX;
+            maxX = newMaxX;
+        }
         useHorizontalLimits = true;
     }
 

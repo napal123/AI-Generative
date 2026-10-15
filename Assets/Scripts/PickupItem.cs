@@ -1,4 +1,5 @@
 using UnityEngine;
+using TMPro;
 
 /// <summary>
 /// Komponen yang dipasang pada barang di atas meja agar bisa diambil oleh pemain.
@@ -9,14 +10,18 @@ public class PickupItem : MonoBehaviour
 {
     [Header("Informasi Barang")]
     [Tooltip("Nama/Judul barang yang akan tampil di judul pop-up")]
-    [SerializeField] private string itemName = "Surat Misterius";
+    [SerializeField] private string itemName = "Petunjuk 1: Koran Misterius";
 
     [TextArea(3, 6)]
     [Tooltip("Isi pesan atau deskripsi barang yang akan dibaca oleh pemain")]
-    [SerializeField] private string itemDescription = "Sebuah amplop cokelat yang tertinggal di atas meja. Di dalamnya terdapat tiket kereta atas nama orang lain dan selembar catatan rahasia...";
+    [SerializeField] private string itemDescription = "Koran bertanggal lama 'Daily Newes' yang tertinggal di atas meja gerbong.\n\nJudul Utama: 'MYSTERY TRAIN DISAPPEARANCE - LAST SEEN POLICE SEARCH'. Berita mengenai hilangnya sebuah kereta ekspres secara misterius beberapa tahun silam...";
 
-    [Tooltip("Ikon/Gambar barang untuk pop-up (opsional)")]
+    [Tooltip("Ikon/Gambar barang untuk pop-up (opsional, jika kosong otomatis mengambil gambar dari SpriteRenderer objek ini)")]
     [SerializeField] private Sprite itemIcon;
+
+    [Header("Referensi Pop-up UI (Opsional)")]
+    [Tooltip("Panel pop-up khusus untuk barang ini (misal Popup_Petunjuk1_Koran). Jika kosong, mencari ItemPopupUI di Scene")]
+    [SerializeField] private ItemPopupUI customPopupUI;
 
     [Header("Interaksi")]
     [Tooltip("Jika dicentang, pemain harus menekan tombol untuk mengambil. Jika uncheck, langsung terambil saat disentuh")]
@@ -30,6 +35,18 @@ public class PickupItem : MonoBehaviour
 
     private bool isPlayerNearby = false;
 
+    public void SetItemInfo(string name, string description, Sprite icon)
+    {
+        this.itemName = name;
+        this.itemDescription = description;
+        this.itemIcon = icon;
+    }
+
+    public void SetCustomPopup(ItemPopupUI popup)
+    {
+        this.customPopupUI = popup;
+    }
+
     private void Awake()
     {
         // Pastikan Collider2D berfungsi sebagai trigger sensor
@@ -39,10 +56,64 @@ public class PickupItem : MonoBehaviour
             col.isTrigger = true;
         }
 
+        EnsureInteractionPrompt();
+
         // Sembunyikan prompt interaksi di awal
         if (interactionPrompt != null)
         {
             interactionPrompt.SetActive(false);
+        }
+
+        // Otomatis pasang icon dari SpriteRenderer jika belum terpasang
+        EnsureIconFromRenderer();
+    }
+
+    private void Start()
+    {
+        EnsureInteractionPrompt();
+        EnsureIconFromRenderer();
+    }
+
+    private void EnsureInteractionPrompt()
+    {
+        if (interactionPrompt == null)
+        {
+            Transform pChild = transform.Find("Prompt_Text") ?? transform.Find("Prompt");
+            if (pChild != null)
+            {
+                interactionPrompt = pChild.gameObject;
+            }
+            else
+            {
+                // Buat floating prompt teks "[E] Ambil" di atas objek
+                GameObject promptObj = new GameObject("Prompt_Text");
+                promptObj.transform.SetParent(transform, false);
+                promptObj.transform.localPosition = new Vector3(0f, 0.9f, 0f);
+
+                TextMeshPro tmp = promptObj.AddComponent<TextMeshPro>();
+                tmp.text = $"[E] Ambil Petunjuk";
+                tmp.fontSize = 3.5f;
+                tmp.alignment = TextAlignmentOptions.Center;
+                tmp.color = new Color(1f, 0.95f, 0.5f, 1f);
+
+                MeshRenderer mr = promptObj.GetComponent<MeshRenderer>();
+                if (mr != null) mr.sortingOrder = 10;
+
+                promptObj.SetActive(false);
+                interactionPrompt = promptObj;
+            }
+        }
+    }
+
+    private void EnsureIconFromRenderer()
+    {
+        if (itemIcon == null)
+        {
+            SpriteRenderer sr = GetComponent<SpriteRenderer>();
+            if (sr != null && sr.sprite != null)
+            {
+                itemIcon = sr.sprite;
+            }
         }
     }
 
@@ -93,42 +164,31 @@ public class PickupItem : MonoBehaviour
     {
         Debug.Log($"[Item] Pemain mengambil: {itemName}");
 
-        // 1. Simpan barang yang diambil ke Inventaris (muncul tombol di pojok kiri bawah)
-        InventoryUI inventory = InventoryUI.Instance ?? FindObjectOfType<InventoryUI>(true);
-        if (inventory == null)
+        Sprite iconToShow = itemIcon;
+        if (iconToShow == null)
         {
-            Canvas canvas = FindObjectOfType<Canvas>();
-            GameObject invObj = new GameObject("InventoryUI");
-            if (canvas != null) invObj.transform.SetParent(canvas.transform, false);
-            inventory = invObj.AddComponent<InventoryUI>();
+            SpriteRenderer sr = GetComponent<SpriteRenderer>();
+            if (sr != null) iconToShow = sr.sprite;
         }
 
+        // 1. Simpan barang yang diambil ke Inventaris
+        InventoryUI inventory = InventoryUI.Instance ?? FindObjectOfType<InventoryUI>(true);
         if (inventory != null)
         {
-            inventory.AddItem(itemName, itemDescription, itemIcon);
+            inventory.AddItem(itemName, itemDescription, iconToShow);
         }
 
-        // 2. Munculkan pop-up dialog info barang saat pertama kali diambil
-        ItemPopupUI popup = ItemPopupUI.Instance ?? FindObjectOfType<ItemPopupUI>(true);
-        if (popup == null)
-        {
-            Canvas canvas = FindObjectOfType<Canvas>();
-            GameObject popupObj = new GameObject("ItemPopupUI");
-            if (canvas != null) popupObj.transform.SetParent(canvas.transform, false);
-            popup = popupObj.AddComponent<ItemPopupUI>();
-        }
+        // 2. Munculkan pop-up dialog info barang secara modular melalui 1 UI terpusat
+        ItemPopupUI.Show(itemName, itemDescription, iconToShow);
 
-        if (popup != null)
-        {
-            popup.ShowPopup(itemName, itemDescription, itemIcon);
-        }
-
-        // 3. Hancurkan / hilangkan barang dari meja setelah selesai diambil
-        Destroy(gameObject);
+        // 3. Sembunyikan / hilangkan barang dari meja setelah diambil
+        gameObject.SetActive(false);
     }
 
     private bool IsPlayer(Collider2D col)
     {
-        return col.CompareTag("Player") || col.GetComponent<PlayerController2D>() != null;
+        return col.CompareTag("Player") || 
+               col.GetComponent<PlayerController2D>() != null || 
+               col.GetComponentInParent<PlayerController2D>() != null;
     }
 }

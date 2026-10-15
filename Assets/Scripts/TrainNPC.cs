@@ -1,11 +1,13 @@
 using System.Collections;
 using UnityEngine;
+using TMPro;
 
 /// <summary>
 /// Mengontrol NPC di dalam kereta:
 /// - Duduk di Kursi A dari awal permainan
 /// - Pada pukul 11:15 (sesuai Timer game), berdiri dan berjalan ke Kursi B
 /// - Duduk kembali di Kursi B
+/// - Bisa diajak bicara [E] menggunakan sistem UI Dialog Modular!
 /// Dilengkapi sistem placeholder visual dan slot gambar untuk diisi nanti.
 /// </summary>
 [RequireComponent(typeof(SpriteRenderer))]
@@ -61,6 +63,46 @@ public class TrainNPC : MonoBehaviour
     [Tooltip("Kapan barang dimunculkan")]
     [SerializeField] private ItemSpawnTiming spawnTiming = ItemSpawnTiming.WhenStandingUp;
 
+    [Header("Interaksi Dialog (Sistem Modular)")]
+    [Tooltip("Centang untuk mengaktifkan pemain bisa mengajak bicara NPC 1")]
+    [SerializeField] private bool canTalk = true;
+    [SerializeField] private bool enableDialogue = true;
+    [Tooltip("Nama karakter NPC 1")]
+    [SerializeField] private string characterName = "Pelayan Kereta";
+    [Tooltip("Foto portrait NPC 1 untuk UI Dialog")]
+    [SerializeField] private Sprite dialoguePortrait;
+    [Tooltip("Tombol interaksi bicara")]
+    [SerializeField] private KeyCode talkKey = KeyCode.E;
+    [Tooltip("Teks petunjuk melayang '[E] Bicara' di atas kepala NPC")]
+    [SerializeField] private GameObject talkPrompt;
+    [SerializeField] private Vector3 promptOffset = new Vector3(0f, 1.4f, 0f);
+
+    [Header("Isi Dialog NPC 1")]
+    [TextArea(2, 4)]
+    [Tooltip("Dialog saat masih duduk santai di Kursi A (sebelum pukul 11:15)")]
+    [SerializeField] private string[] seatADialogue = new string[]
+    {
+        "Selamat siang, Mas. Sedang menikmati suasana gerbong?",
+        "Saya sedang beristirahat sebentar sambil membaca koran pagi ini, tapi kepala saya agak pusing...",
+        "Rencananya sekitar pukul 11:15 nanti saya mau pindah ke kursi seberang sana mencari udara segar."
+    };
+
+    [TextArea(2, 4)]
+    [Tooltip("Dialog saat sedang berjalan pindah kursi")]
+    [SerializeField] private string[] walkingDialogue = new string[]
+    {
+        "Permisi ya Mas, saya mau pindah kursi sebentar mencari tempat yang lebih tenang..."
+    };
+
+    [TextArea(2, 4)]
+    [Tooltip("Dialog setelah pindah dan duduk di Kursi B (setelah pukul 11:15)")]
+    [SerializeField] private string[] seatBDialogue = new string[]
+    {
+        "Ah, rasanya jauh lebih lega duduk di sini.",
+        "Oya, kalau Mas mau baca koran 'Daily Newes' tadi, ambil saja di atas meja. Saya tinggalkan di sana.",
+        "Ada berita aneh di halaman depan... tentang misteri hilangnya kereta beberapa tahun lalu."
+    };
+
     [Header("Pergerakan & Waktu Jeda")]
     [Tooltip("Kecepatan jalan NPC")]
     [SerializeField] private float walkSpeed = 1.8f;
@@ -96,6 +138,7 @@ public class TrainNPC : MonoBehaviour
     private SpriteRenderer spriteRenderer;
     private bool hasTriggeredMove = false;
     private Vector2 targetSeatBPosition;
+    private bool isPlayerNearby = false;
 
     // Animator Parameters
     private static readonly int IsSittingHash = Animator.StringToHash("IsSitting");
@@ -117,6 +160,34 @@ public class TrainNPC : MonoBehaviour
         if (animator == null)
         {
             animator = GetComponent<Animator>();
+        }
+
+        // Pastikan memiliki BoxCollider2D trigger untuk mendeteksi pemain mendekat
+        Collider2D col = GetComponent<Collider2D>();
+        if (col == null)
+        {
+            BoxCollider2D bc = gameObject.AddComponent<BoxCollider2D>();
+            bc.size = new Vector2(1.2f, 2.0f);
+            bc.isTrigger = true;
+        }
+        else
+        {
+            col.isTrigger = true;
+        }
+
+        // Siapkan visual prompt melayang [E] Bicara
+        EnsureTalkPrompt();
+
+        // Fallback foto portrait untuk dialog
+        if (dialoguePortrait == null)
+        {
+            if (sittingSprite != null) dialoguePortrait = sittingSprite;
+#if UNITY_EDITOR
+            if (dialoguePortrait == null)
+            {
+                dialoguePortrait = UnityEditor.AssetDatabase.LoadAssetAtPath<Sprite>("Assets/Aset/NPC Pelayan Duduk.png");
+            }
+#endif
         }
 
         // Buat visual placeholder otomatis jika belum ada sprite
@@ -160,6 +231,23 @@ public class TrainNPC : MonoBehaviour
 
         targetSeatBPosition = (seatB != null) ? (Vector2)seatB.position : fallbackSeatBPos;
 
+        // Cari objek barang meja jika belum terhubung
+        if (existingItemToActivate == null)
+        {
+            existingItemToActivate = GameObject.Find("image 20") ?? GameObject.Find("Barang_DiMeja");
+            if (existingItemToActivate == null)
+            {
+                foreach (var t in Resources.FindObjectsOfTypeAll<Transform>())
+                {
+                    if (t.hideFlags == HideFlags.None && (t.name == "image 20" || t.name == "Barang_DiMeja"))
+                    {
+                        existingItemToActivate = t.gameObject;
+                        break;
+                    }
+                }
+            }
+        }
+
         // Sembunyikan objek barang di awal jika menggunakan objek yang sudah ada di Scene
         if (existingItemToActivate != null)
         {
@@ -184,13 +272,22 @@ public class TrainNPC : MonoBehaviour
 
     private void Update()
     {
-        // Cek apakah jam game sudah mencapai 11:15
+        // 1. Cek apakah jam game sudah mencapai 11:15
         if (!hasTriggeredMove && currentState == NPCState.SittingAtSeatA)
         {
             if (timerUI != null && timerUI.HasReachedTime(triggerHour, triggerMinute))
             {
                 hasTriggeredMove = true;
                 StartCoroutine(StandAndMoveRoutine());
+            }
+        }
+
+        // 2. Interaksi Dialog Pemain
+        if (canTalk && isPlayerNearby && !NPCDialogueUI.IsOpen && !ItemPopupUI.IsOpen && !SuitcaseLockUI.IsOpen)
+        {
+            if (Input.GetKeyDown(talkKey))
+            {
+                TalkToNPC();
             }
         }
     }
@@ -393,10 +490,35 @@ public class TrainNPC : MonoBehaviour
             c.isTrigger = true;
 
             // Pastikan memiliki komponen PickupItem
-            if (existingItemToActivate.GetComponent<PickupItem>() == null)
+            PickupItem pickup = existingItemToActivate.GetComponent<PickupItem>();
+            if (pickup == null)
             {
-                existingItemToActivate.AddComponent<PickupItem>();
+                pickup = existingItemToActivate.AddComponent<PickupItem>();
             }
+
+            SpriteRenderer sr = existingItemToActivate.GetComponent<SpriteRenderer>();
+            if (sr != null && sr.sprite != null)
+            {
+                pickup.SetItemInfo(
+                    "Petunjuk 1: Koran Misterius",
+                    "Koran bertanggal lama 'Daily Newes' yang tertinggal di atas meja gerbong.\n\n" +
+                    "Judul Utama: 'MYSTERY TRAIN DISAPPEARANCE - LAST SEEN POLICE SEARCH'. Berita mengenai hilangnya sebuah kereta ekspres secara misterius beberapa tahun silam...",
+                    sr.sprite
+                );
+            }
+
+            // Hubungkan langsung ke Popup_Petunjuk1_Koran jika ada di Scene
+            ItemPopupUI koranPopup = null;
+            GameObject kObj = GameObject.Find("Popup_Petunjuk1_Koran");
+            if (kObj != null) koranPopup = kObj.GetComponent<ItemPopupUI>();
+            else
+            {
+                foreach (var p in Resources.FindObjectsOfTypeAll<ItemPopupUI>())
+                {
+                    if (p.gameObject.name == "Popup_Petunjuk1_Koran") { koranPopup = p; break; }
+                }
+            }
+            if (koranPopup != null) pickup.SetCustomPopup(koranPopup);
 
             existingItemToActivate.SetActive(true);
             Debug.Log("[NPC] Barang di atas meja telah aktif dan siap diambil pemain!");
@@ -457,6 +579,104 @@ public class TrainNPC : MonoBehaviour
         itemObj.AddComponent<PickupItem>();
 
         Debug.Log("[NPC] Placeholder barang emas berhasil muncul di atas meja dan siap diambil pemain!");
+    }
+    #endregion
+
+    #region Interaksi Dialog Pemain (Modular)
+    private void OnTriggerEnter2D(Collider2D other)
+    {
+        if (IsPlayer(other))
+        {
+            isPlayerNearby = true;
+            if (talkPrompt != null && canTalk && !NPCDialogueUI.IsOpen)
+            {
+                talkPrompt.SetActive(true);
+            }
+        }
+    }
+
+    private void OnTriggerExit2D(Collider2D other)
+    {
+        if (IsPlayer(other))
+        {
+            isPlayerNearby = false;
+            if (talkPrompt != null)
+            {
+                talkPrompt.SetActive(false);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Memulai percakapan dengan NPC 1 secara modular
+    /// </summary>
+    public void TalkToNPC()
+    {
+        if (talkPrompt != null) talkPrompt.SetActive(false);
+
+        Sprite portrait = dialoguePortrait ?? sittingSprite ?? spriteRenderer?.sprite;
+
+        string[] lines;
+        if (currentState == NPCState.SittingAtSeatA)
+        {
+            lines = seatADialogue;
+        }
+        else if (currentState == NPCState.StandingUp || currentState == NPCState.WalkingToSeatB)
+        {
+            lines = walkingDialogue;
+            if (portrait == null && standingSprite != null) portrait = standingSprite;
+        }
+        else
+        {
+            lines = seatBDialogue;
+        }
+
+        NPCDialogueUI.Show(characterName, lines, portrait, null, () =>
+        {
+            if (isPlayerNearby && talkPrompt != null && canTalk)
+            {
+                talkPrompt.SetActive(true);
+            }
+        });
+    }
+
+    private void EnsureTalkPrompt()
+    {
+        if (talkPrompt != null)
+        {
+            talkPrompt.SetActive(false);
+            return;
+        }
+
+        Transform existingPrompt = transform.Find("Prompt_Bicara");
+        if (existingPrompt != null)
+        {
+            talkPrompt = existingPrompt.gameObject;
+            talkPrompt.SetActive(false);
+            return;
+        }
+
+        // Buat objek teks 3D World Space sederhana di atas kepala NPC
+        GameObject pObj = new GameObject("Prompt_Bicara");
+        pObj.transform.SetParent(transform, false);
+        pObj.transform.localPosition = promptOffset;
+
+        TextMeshPro tmp = pObj.AddComponent<TextMeshPro>();
+        tmp.text = "[E] Bicara";
+        tmp.fontSize = 3.5f;
+        tmp.alignment = TextAlignmentOptions.Center;
+        tmp.color = new Color(1f, 0.9f, 0.35f, 1f); // Kuning keemasan
+
+        MeshRenderer mr = pObj.GetComponent<MeshRenderer>();
+        if (mr != null) mr.sortingOrder = 15;
+
+        talkPrompt = pObj;
+        talkPrompt.SetActive(false);
+    }
+
+    private bool IsPlayer(Collider2D col)
+    {
+        return col.CompareTag("Player") || col.GetComponent<PlayerController2D>() != null;
     }
     #endregion
 

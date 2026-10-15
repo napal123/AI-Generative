@@ -39,7 +39,11 @@ public class TimerUI : MonoBehaviour
     [Range(0, 59)]
     [SerializeField] private int endMinute = 0;
 
-    [Tooltip("Berapa menit waktu nyata yang dibutuhkan dari jam awal ke jam akhir (default: 5 menit)")]
+    [Header("Pengaturan Rasio Kecepatan Waktu")]
+    [Tooltip("Berapa DETIK di dunia nyata untuk 1 MENIT in-game.\nContoh:\n- 5 = 1 menit game berjalan selama 5 detik nyata (Default: 1 jam in-game = 5 menit nyata)\n- 10 = 1 menit game berjalan selama 10 detik nyata (1 jam in-game = 10 menit nyata)\n- 60 = 1 menit game berjalan selama 60 detik / 1 menit nyata (1:1 realtime)")]
+    [SerializeField] private float realSecondsPerGameMinute = 5f;
+
+    [Tooltip("Berapa menit waktu nyata yang dibutuhkan dari jam awal ke jam akhir (otomatis sinkron dengan realSecondsPerGameMinute di atas)")]
     [SerializeField] private float realDurationMinutes = 5f;
 
     [Header("Format Tampilan")]
@@ -57,6 +61,7 @@ public class TimerUI : MonoBehaviour
     public int CurrentHour { get; private set; } = 11;
     public int CurrentMinute { get; private set; } = 0;
     public int CurrentSecond { get; private set; } = 0;
+    public float RealSecondsPerGameMinute => realSecondsPerGameMinute;
 
     // State Variables
     private float elapsedRealTime = 0f;
@@ -74,6 +79,16 @@ public class TimerUI : MonoBehaviour
     {
         if (tmpText == null) tmpText = GetComponent<TextMeshProUGUI>();
         if (legacyText == null) legacyText = GetComponent<Text>();
+
+        // Sinkronisasi durasi total berdasarkan realSecondsPerGameMinute
+        float inGameSec = ((endHour * 3600f) + (endMinute * 60f)) - ((startHour * 3600f) + (startMinute * 60f));
+        if (inGameSec <= 0f) inGameSec += 24f * 3600f;
+        float totalInGameMins = inGameSec / 60f;
+
+        if (realSecondsPerGameMinute > 0f)
+        {
+            realDurationMinutes = (totalInGameMins * realSecondsPerGameMinute) / 60f;
+        }
 
         if (mode == TimerMode.ClockProgression && !Application.isPlaying)
         {
@@ -105,7 +120,6 @@ public class TimerUI : MonoBehaviour
     private void InitializeTimer()
     {
         elapsedRealTime = 0f;
-        totalRealSeconds = Mathf.Max(1f, realDurationMinutes * 60f);
 
         startInGameSeconds = (startHour * 3600f) + (startMinute * 60f);
         endInGameSeconds = (endHour * 3600f) + (endMinute * 60f);
@@ -117,6 +131,17 @@ public class TimerUI : MonoBehaviour
         }
 
         totalInGameSeconds = endInGameSeconds - startInGameSeconds;
+        float totalInGameMins = totalInGameSeconds / 60f;
+
+        if (realSecondsPerGameMinute > 0f)
+        {
+            totalRealSeconds = totalInGameMins * realSecondsPerGameMinute;
+            realDurationMinutes = totalRealSeconds / 60f;
+        }
+        else
+        {
+            totalRealSeconds = Mathf.Max(1f, realDurationMinutes * 60f);
+        }
 
         UpdateDisplay();
     }

@@ -26,6 +26,7 @@ public class InventoryItem
 /// Mengelola UI Inventaris di pojok kiri bawah layar.
 /// Menyimpan barang yang sudah diambil pemain dan menampilkan tombol untuk
 /// membuka kembali pop-up informasi detail barang tersebut kapan saja.
+/// Mendukung preview langsung di Scene View saat Edit Mode.
 /// </summary>
 public class InventoryUI : MonoBehaviour
 {
@@ -41,7 +42,7 @@ public class InventoryUI : MonoBehaviour
     [Tooltip("Teks pada tombol tas (misal: '🎒 TAS (1)')")]
     [SerializeField] private TextMeshProUGUI bagButtonText;
 
-    [Tooltip("Container tempat tombol-tombol slot barang dimunculkan")]
+    [Tooltip("Container nampan tempat tombol-tombol slot barang dimunculkan")]
     [SerializeField] private Transform itemsContainer;
 
     [Header("Pengaturan Tampilan")]
@@ -57,6 +58,12 @@ public class InventoryUI : MonoBehaviour
     // Status apakah nampan daftar barang sedang terbuka
     private bool isTrayOpen = true;
 
+    // Properti Publik
+    public GameObject InventoryRoot => inventoryRoot;
+    public Button ToggleBagButton => toggleBagButton;
+    public Transform ItemsContainer => itemsContainer;
+    public bool IsTrayOpen => isTrayOpen;
+
     private void Awake()
     {
         if (Instance == null)
@@ -68,6 +75,9 @@ public class InventoryUI : MonoBehaviour
             Destroy(gameObject);
             return;
         }
+
+        // Bersihkan slot preview jika ada yang tersisa dari Edit Mode
+        ClearPreviewSlots();
 
         // Jika UI belum dirakit di Inspector, bangun otomatis sekarang!
         if (inventoryRoot == null || itemsContainer == null || toggleBagButton == null)
@@ -87,13 +97,14 @@ public class InventoryUI : MonoBehaviour
 
     private void Start()
     {
+        ClearPreviewSlots();
         RefreshItemsUI();
     }
 
     private void Update()
     {
-        // Cegah input jika pop-up informasi sedang terbuka (biarkan ESC/E fokus ke pop-up)
-        if (ItemPopupUI.IsOpen) return;
+        // Cegah input jika pop-up informasi atau dialog sedang terbuka
+        if (ItemPopupUI.IsOpen || NPCDialogueUI.IsOpen) return;
 
         // Shortcut keyboard 'I' untuk buka/tutup tas inventaris
         if (Input.GetKeyDown(toggleKey))
@@ -134,21 +145,12 @@ public class InventoryUI : MonoBehaviour
     }
 
     /// <summary>
-    /// Membuka kembali pop-up detail informasi barang saat tombol barang di klik pemain.
+    /// Membuka kembali pop-up detail informasi barang saat tombol barang diklik pemain.
     /// </summary>
     public void InspectItem(InventoryItem item)
     {
         if (item == null) return;
-
-        ItemPopupUI popup = ItemPopupUI.Instance ?? FindObjectOfType<ItemPopupUI>(true);
-        if (popup != null)
-        {
-            popup.ShowPopup(item.title, item.description, item.icon);
-        }
-        else
-        {
-            Debug.LogWarning("[Inventory] ItemPopupUI tidak ditemukan untuk menampilkan informasi barang!");
-        }
+        ItemPopupUI.Show(item.title, item.description, item.icon);
     }
 
     /// <summary>
@@ -192,7 +194,7 @@ public class InventoryUI : MonoBehaviour
             Destroy(itemsContainer.GetChild(i).gameObject);
         }
 
-        // Jika tas masih kosong, jangan buat tombol apa-apa (atau bisa tampilkan info kosong)
+        // Jika tas masih kosong, jangan buat tombol apa-apa
         if (itemsList.Count == 0)
         {
             return;
@@ -201,16 +203,17 @@ public class InventoryUI : MonoBehaviour
         // Buat tombol untuk setiap barang yang dimiliki
         foreach (InventoryItem item in itemsList)
         {
-            CreateItemSlotButton(item);
+            CreateItemSlotButton(item, false);
         }
     }
 
     /// <summary>
-    /// Membuat satu tombol barang mewah di dalam container pojok kiri bawah
+    /// Membuat satu tombol barang di dalam container pojok kiri bawah
     /// </summary>
-    private void CreateItemSlotButton(InventoryItem item)
+    private GameObject CreateItemSlotButton(InventoryItem item, bool isPreview)
     {
-        GameObject slotObj = new GameObject($"ItemSlot_{item.title}", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image), typeof(Button));
+        string slotName = isPreview ? $"[PREVIEW] ItemSlot_{item.title}" : $"ItemSlot_{item.title}";
+        GameObject slotObj = new GameObject(slotName, typeof(RectTransform), typeof(CanvasRenderer), typeof(Image), typeof(Button));
         slotObj.transform.SetParent(itemsContainer, false);
 
         RectTransform slotRT = slotObj.GetComponent<RectTransform>();
@@ -241,6 +244,7 @@ public class InventoryUI : MonoBehaviour
         iconRT.sizeDelta = new Vector2(36f, 36f);
 
         Image iconImg = iconObj.GetComponent<Image>();
+        iconImg.preserveAspect = true;
         if (item.icon != null)
         {
             iconImg.sprite = item.icon;
@@ -248,11 +252,10 @@ public class InventoryUI : MonoBehaviour
         }
         else
         {
-            // Placeholder ikon emas elegan jika barang belum punya sprite
             iconImg.color = new Color(1f, 0.82f, 0.25f, 1f);
         }
 
-        // Jika tidak ada icon sprite, buat simbol teks kecil '✉' atau '★' di dalam icon
+        // Simbol teks cadangan jika ikon belum ada sprite
         if (item.icon == null)
         {
             GameObject symObj = new GameObject("SymbolText", typeof(RectTransform));
@@ -303,9 +306,114 @@ public class InventoryUI : MonoBehaviour
         hintTMP.alignment = TextAlignmentOptions.Left;
         hintTMP.color = new Color(0.75f, 0.82f, 0.90f, 0.85f); // Cyan-gray lembut
 
-        // Hubungkan aksi klik untuk membuka kembali pop-up informasi barang!
+        // Hubungkan aksi klik untuk membuka kembali pop-up informasi barang
         slotBtn.onClick.AddListener(() => InspectItem(item));
+
+        return slotObj;
     }
+
+    #region Edit Mode Scene Layout Helpers
+
+    /// <summary>
+    /// Memunculkan nampan Items_Tray dan mengisi contoh slot barang di Scene View
+    /// agar pengembang bisa menata posisi, ukuran, dan gambar latar belakangnya secara visual!
+    /// </summary>
+    [ContextMenu("👁️ Tampilkan Items Tray di Scene (Edit Mode)")]
+    public void ShowTrayInScene()
+    {
+        if (inventoryRoot == null || itemsContainer == null || toggleBagButton == null)
+        {
+            BuildInventoryUIAutomatically();
+        }
+
+        if (inventoryRoot != null) inventoryRoot.SetActive(true);
+        if (itemsContainer != null) itemsContainer.gameObject.SetActive(true);
+
+        EnsureTrayVisual();
+
+        // Buat slot contoh (preview) jika container masih kosong
+        if (itemsContainer != null && itemsContainer.childCount == 0)
+        {
+#if UNITY_EDITOR
+            Sprite s1 = UnityEditor.AssetDatabase.LoadAssetAtPath<Sprite>("Assets/Aset/Petunjuk 1.png");
+            Sprite s2 = UnityEditor.AssetDatabase.LoadAssetAtPath<Sprite>("Assets/Aset/Rute.png");
+#else
+            Sprite s1 = null;
+            Sprite s2 = null;
+#endif
+            InventoryItem preview1 = new InventoryItem("Petunjuk 1: Koran Misterius", "Koran harian Daily Newes...", s1);
+            InventoryItem preview2 = new InventoryItem("Poster Rute Kereta", "Peta rute kereta lintas stasiun...", s2);
+
+            CreateItemSlotButton(preview1, true);
+            CreateItemSlotButton(preview2, true);
+        }
+
+#if UNITY_EDITOR
+        if (!Application.isPlaying)
+        {
+            GameObject targetFocus = itemsContainer != null ? itemsContainer.gameObject : inventoryRoot;
+            UnityEditor.Selection.activeGameObject = targetFocus;
+            UnityEditor.SceneView.lastActiveSceneView?.FrameSelected();
+            UnityEditor.EditorUtility.SetDirty(this);
+            if (inventoryRoot != null) UnityEditor.EditorUtility.SetDirty(inventoryRoot);
+        }
+#endif
+    }
+
+    /// <summary>
+    /// Membersihkan slot preview dari Items_Tray
+    /// </summary>
+    [ContextMenu("🙈 Bersihkan / Sembunyikan Preview dari Scene")]
+    public void HidePreviewInScene()
+    {
+        ClearPreviewSlots();
+
+#if UNITY_EDITOR
+        if (!Application.isPlaying)
+        {
+            UnityEditor.EditorUtility.SetDirty(this);
+            if (itemsContainer != null) UnityEditor.EditorUtility.SetDirty(itemsContainer.gameObject);
+        }
+#endif
+    }
+
+    /// <summary>
+    /// Menghapus semua slot yang berawalan [PREVIEW]
+    /// </summary>
+    public void ClearPreviewSlots()
+    {
+        if (itemsContainer == null) return;
+
+        for (int i = itemsContainer.childCount - 1; i >= 0; i--)
+        {
+            Transform child = itemsContainer.GetChild(i);
+            if (child.name.StartsWith("[PREVIEW]"))
+            {
+                if (Application.isPlaying) Destroy(child.gameObject);
+                else DestroyImmediate(child.gameObject);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Memastikan Items_Tray memiliki Image background opsional yang bisa diatur gambarnya oleh user
+    /// </summary>
+    public void EnsureTrayVisual()
+    {
+        if (itemsContainer == null) return;
+
+        Image trayImg = itemsContainer.GetComponent<Image>();
+        if (trayImg == null)
+        {
+            trayImg = itemsContainer.gameObject.AddComponent<Image>();
+            trayImg.color = new Color(0.08f, 0.10f, 0.14f, 0.70f); // Panel semi-transparan elegan
+            trayImg.raycastTarget = false;
+        }
+    }
+
+    #endregion
+
+    #region Automatic Builder
 
     /// <summary>
     /// Merakit UI Inventaris secara otomatis di Canvas di pojok kiri bawah
@@ -325,9 +433,23 @@ public class InventoryUI : MonoBehaviour
             canvasObj.AddComponent<GraphicRaycaster>();
         }
 
+        Transform targetParent = canvas.transform.Find("[HUD & SYSTEM]") ?? canvas.transform;
+
+        // Cek jika sudah ada objek Inventory_Root sebelumnya
+        Transform existingRoot = targetParent.Find("Inventory_Root") ?? canvas.transform.Find("Inventory_Root");
+        if (existingRoot != null)
+        {
+            this.inventoryRoot = existingRoot.gameObject;
+            this.toggleBagButton = existingRoot.Find("Button_Toggle_Bag")?.GetComponent<Button>();
+            this.bagButtonText = this.toggleBagButton != null ? this.toggleBagButton.GetComponentInChildren<TextMeshProUGUI>() : null;
+            this.itemsContainer = existingRoot.Find("Items_Tray");
+            EnsureTrayVisual();
+            return;
+        }
+
         // 1. Root Container di Pojok Kiri Bawah (Bottom-Left)
         GameObject rootObj = new GameObject("Inventory_Root", typeof(RectTransform));
-        rootObj.transform.SetParent(canvas.transform, false);
+        rootObj.transform.SetParent(targetParent, false);
         RectTransform rootRT = rootObj.GetComponent<RectTransform>();
         rootRT.anchorMin = new Vector2(0f, 0f);
         rootRT.anchorMax = new Vector2(0f, 0f);
@@ -373,8 +495,8 @@ public class InventoryUI : MonoBehaviour
         bTMP.alignment = TextAlignmentOptions.Center;
         bTMP.color = new Color(1f, 0.85f, 0.35f, 1f); // Emas
 
-        // 3. Container Slot Barang (Menumpuk ke atas di atas tombol tas)
-        GameObject containerObj = new GameObject("Items_Tray", typeof(RectTransform));
+        // 3. Container Slot Barang (Items_Tray)
+        GameObject containerObj = new GameObject("Items_Tray", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
         containerObj.transform.SetParent(rootObj.transform, false);
         RectTransform containerRT = containerObj.GetComponent<RectTransform>();
         containerRT.anchorMin = new Vector2(0f, 0f);
@@ -382,6 +504,10 @@ public class InventoryUI : MonoBehaviour
         containerRT.pivot = new Vector2(0f, 0f);
         containerRT.anchoredPosition = new Vector2(0f, 56f);
         containerRT.sizeDelta = new Vector2(230f, 250f);
+
+        Image trayImg = containerObj.GetComponent<Image>();
+        trayImg.color = new Color(0.08f, 0.10f, 0.14f, 0.70f);
+        trayImg.raycastTarget = false;
 
         VerticalLayoutGroup vlg = containerObj.AddComponent<VerticalLayoutGroup>();
         vlg.spacing = 8f;
@@ -405,4 +531,6 @@ public class InventoryUI : MonoBehaviour
 
         Debug.Log("[InventoryUI] UI Inventaris di pojok kiri bawah berhasil dirakit otomatis di Canvas!");
     }
+
+    #endregion
 }

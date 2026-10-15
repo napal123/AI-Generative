@@ -91,6 +91,7 @@ public class PlayerController2D : MonoBehaviour
 
     // Status apakah pergerakan pemain sedang dikunci (misal saat transisi gerbong)
     public bool IsMovementLocked { get; set; } = false;
+    public void SetMovementLocked(bool locked) => IsMovementLocked = locked;
 
     public float MinX { get => minX; set => minX = value; }
     public float MaxX { get => maxX; set => maxX = value; }
@@ -228,11 +229,26 @@ public class PlayerController2D : MonoBehaviour
     public void SetCarriage(TrainCarriage newCarriage)
     {
         if (newCarriage == null) return;
+
+        TrainCarriage oldCarriage = (currentCarriage != null) ? currentCarriage : FindCarriageForTarget();
         currentCarriage = newCarriage;
 
         if (limitMode == PlayerLimitMode.FromTrainCarriage)
         {
             newCarriage.GetPlayerLimits(out minX, out maxX);
+        }
+        else if (limitMode == PlayerLimitMode.ManualWorldCoordinates)
+        {
+            // Jika memilih Manual World Coordinates, saat berpindah gerbong sesuaikan batas dunia dengan gerbong baru
+            if (oldCarriage != null && oldCarriage != newCarriage)
+            {
+                float oldCenterX = (oldCarriage.BackgroundSprite != null) ? oldCarriage.BackgroundSprite.bounds.center.x : oldCarriage.transform.position.x;
+                float newCenterX = (newCarriage.BackgroundSprite != null) ? newCarriage.BackgroundSprite.bounds.center.x : newCarriage.transform.position.x;
+                float delta = newCenterX - oldCenterX;
+                minX += delta;
+                maxX += delta;
+                Debug.Log($"[PlayerController2D] Batas World Manual disesuaikan ke gerbong baru: minX={minX:F2}, maxX={maxX:F2} (delta={delta:F2})");
+            }
         }
 
         GetCurrentLimits(out float activeMinX, out float activeMaxX);
@@ -242,7 +258,7 @@ public class PlayerController2D : MonoBehaviour
     private void Update()
     {
         // 0. Kunci input jika pop-up dialog/barang sedang terbuka atau saat transisi gerbong
-        if (ItemPopupUI.IsOpen || IsMovementLocked)
+        if (ItemPopupUI.IsOpen || NPCDialogueUI.IsOpen || IsMovementLocked)
         {
             horizontalInput = 0f;
             UpdateAnimations();
@@ -302,6 +318,22 @@ public class PlayerController2D : MonoBehaviour
 
     private void FixedUpdate()
     {
+        // Pengaman otomatis jika posisi pemain pindah jauh (misal lewat teleportasi)
+        if (currentCarriage != null)
+        {
+            float cX = (currentCarriage.BackgroundSprite != null) 
+                ? currentCarriage.BackgroundSprite.bounds.center.x 
+                : currentCarriage.transform.position.x;
+            if (Mathf.Abs(transform.position.x - cX) > 18f)
+            {
+                TrainCarriage detected = FindCarriageForTarget();
+                if (detected != null && detected != currentCarriage)
+                {
+                    SetCarriage(detected);
+                }
+            }
+        }
+
         // Gerakan horizontal yang halus dan responsif
         ApplyMovement();
 

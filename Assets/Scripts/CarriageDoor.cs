@@ -45,6 +45,7 @@ public class CarriageDoor : MonoBehaviour
     // Status internal
     private bool isPlayerNearby = false;
     private static bool isTransitioning = false;
+    private static float nextAllowedTransitionTime = 0f;
 
     public Transform ArrivalSpawnPoint => (arrivalSpawnPoint != null) ? arrivalSpawnPoint : transform;
 
@@ -80,10 +81,10 @@ public class CarriageDoor : MonoBehaviour
 
     private void Update()
     {
-        if (!isPlayerNearby || isTransitioning) return;
+        if (!isPlayerNearby || isTransitioning || Time.time < nextAllowedTransitionTime) return;
 
-        // Cegah interaksi jika pop-up barang sedang terbuka
-        if (ItemPopupUI.IsOpen) return;
+        // Cegah interaksi jika pop-up barang/dialog sedang terbuka
+        if (ItemPopupUI.IsOpen || NPCDialogueUI.IsOpen) return;
 
         // Interaksi dengan tombol (misal tombol E)
         if (requireButtonPress && Input.GetKeyDown(interactKey))
@@ -94,7 +95,7 @@ public class CarriageDoor : MonoBehaviour
 
     private void OnTriggerEnter2D(Collider2D other)
     {
-        if (isTransitioning) return;
+        if (isTransitioning || Time.time < nextAllowedTransitionTime) return;
 
         if (IsPlayer(other))
         {
@@ -200,15 +201,16 @@ public class CarriageDoor : MonoBehaviour
         // 4. SAAT LAYAR HITAM: Pindahkan Pemain, Kamera, dan Batas Gerbong
         if (player != null)
         {
-            player.Teleport(new Vector3(targetPos.x, targetPos.y, player.transform.position.z));
-
-            // Perbarui batas horizontal gerak pemain untuk gerbong baru
+            // Perbarui gerbong dan batas horizontal gerak pemain TERLEBIH DAHULU sebelum teleportasi
+            // agar pemain tidak terkena clamp balik ke batas gerbong sebelumnya
             if (targetCarriage != null)
             {
                 player.SetCarriage(targetCarriage);
                 targetCarriage.GetPlayerLimits(out float minX, out float maxX);
                 player.SetHorizontalLimits(minX, maxX);
             }
+
+            player.Teleport(new Vector3(targetPos.x, targetPos.y, player.transform.position.z));
         }
 
         // Perbarui batas kamera dan langsung tempatkan kamera ke target di gerbong baru
@@ -240,7 +242,20 @@ public class CarriageDoor : MonoBehaviour
             fader.ShowBanner(targetCarriage.CarriageName);
         }
 
+        // 9. Cooldown pengaman: beri jeda 1.2 detik agar pintu tujuan tidak langsung terpicu otomatis
+        nextAllowedTransitionTime = Time.time + 1.2f;
         isTransitioning = false;
+
+        // Pastikan pintu tujuan tidak dalam status 'nearby' aktif secara tidak sengaja
+        if (destinationDoor != null)
+        {
+            destinationDoor.isPlayerNearby = false;
+            if (destinationDoor.interactionPrompt != null)
+            {
+                destinationDoor.interactionPrompt.SetActive(false);
+            }
+        }
+
         Debug.Log($"[Door] Berhasil pindah ke: {(targetCarriage != null ? targetCarriage.CarriageName : "Gerbong Sebelah")}");
     }
 

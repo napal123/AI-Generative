@@ -123,36 +123,27 @@ public class PlayerController2D : MonoBehaviour
     /// </summary>
     public void GetCurrentLimits(out float activeMinX, out float activeMaxX)
     {
+        TrainCarriage carriage = currentCarriage != null ? currentCarriage : FindCarriageForTarget();
+
+        // 1. Setiap gerbong memiliki batas gerak masing-masing yang diatur di komponen TrainCarriage gerbong tersebut.
+        // Jika pemain berada di dalam gerbong, selalu gunakan batas dari gerbong aktif!
+        if (carriage != null)
+        {
+            carriage.GetPlayerLimits(out activeMinX, out activeMaxX);
+            return;
+        }
+
+        // 2. Fallback jika pemain berada di luar gerbong apapun:
         if (limitMode == PlayerLimitMode.ManualWorldCoordinates)
         {
             activeMinX = minX;
             activeMaxX = maxX;
         }
-        else if (limitMode == PlayerLimitMode.CarriageOffset)
+        else
         {
-            float centerX = 0f;
-            TrainCarriage carriage = currentCarriage != null ? currentCarriage : FindCarriageForTarget();
-            if (carriage != null)
-            {
-                centerX = (carriage.BackgroundSprite != null) 
-                    ? carriage.BackgroundSprite.bounds.center.x 
-                    : carriage.transform.position.x;
-            }
-            activeMinX = centerX + minX;
-            activeMaxX = centerX + maxX;
-        }
-        else // FromTrainCarriage
-        {
-            TrainCarriage carriage = currentCarriage != null ? currentCarriage : FindCarriageForTarget();
-            if (carriage != null)
-            {
-                carriage.GetPlayerLimits(out activeMinX, out activeMaxX);
-            }
-            else
-            {
-                activeMinX = minX;
-                activeMaxX = maxX;
-            }
+            float cX = transform.position.x;
+            activeMinX = cX + minX;
+            activeMaxX = cX + maxX;
         }
 
         if (activeMinX > activeMaxX)
@@ -253,12 +244,17 @@ public class PlayerController2D : MonoBehaviour
 
         GetCurrentLimits(out float activeMinX, out float activeMaxX);
         Debug.Log($"[PlayerController2D] Pindah gerbong ke {newCarriage.CarriageName}: Batas aktif [{activeMinX:F2}, {activeMaxX:F2}]");
+
+        if (oldCarriage != null && oldCarriage != newCarriage && GameProgressionManager.Instance != null)
+        {
+            GameProgressionManager.Instance.SetCarriagesExplored(true);
+        }
     }
 
     private void Update()
     {
-        // 0. Kunci input jika pop-up dialog/barang sedang terbuka atau saat transisi gerbong
-        if (ItemPopupUI.IsOpen || NPCDialogueUI.IsOpen || IsMovementLocked)
+        // 0. Kunci input jika cutscene, pop-up dialog/barang/buku catatan sedang terbuka atau saat transisi gerbong
+        if (OpeningCutsceneUI.IsPlaying || ItemPopupUI.IsOpen || NPCDialogueUI.IsOpen || DetectiveNotebookUI.IsOpen || IsMovementLocked)
         {
             horizontalInput = 0f;
             UpdateAnimations();

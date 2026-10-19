@@ -28,8 +28,11 @@ public class TrainNPC : MonoBehaviour
     [Header("Jadwal Berpindah")]
     [Tooltip("Jam target untuk mulai berdiri (default: 11)")]
     [SerializeField] private int triggerHour = 11;
-    [Tooltip("Menit target untuk mulai berdiri (default: 15)")]
-    [SerializeField] private int triggerMinute = 15;
+    [Tooltip("Menit target untuk mulai berdiri (default: 8 -> pukul 11:08)")]
+    [SerializeField] private int triggerMinute = 8;
+
+    public int TriggerHour => triggerHour;
+    public int TriggerMinute => triggerMinute;
 
     [Header("Posisi Kursi")]
     [Tooltip("Transform kursi awal tempat duduk (Kursi A)")]
@@ -79,12 +82,12 @@ public class TrainNPC : MonoBehaviour
 
     [Header("Isi Dialog NPC 1")]
     [TextArea(2, 4)]
-    [Tooltip("Dialog saat masih duduk santai di Kursi A (sebelum pukul 11:15)")]
+    [Tooltip("Dialog saat masih duduk santai di Kursi A (sebelum pukul 11:08)")]
     [SerializeField] private string[] seatADialogue = new string[]
     {
         "Selamat siang, Mas. Sedang menikmati suasana gerbong?",
         "Saya sedang beristirahat sebentar sambil membaca koran pagi ini, tapi kepala saya agak pusing...",
-        "Rencananya sekitar pukul 11:15 nanti saya mau pindah ke kursi seberang sana mencari udara segar."
+        "Rencananya sekitar pukul 11:08 nanti saya mau pindah ke kursi seberang sana mencari udara segar."
     };
 
     [TextArea(2, 4)]
@@ -259,6 +262,71 @@ public class TrainNPC : MonoBehaviour
 
         // Set state awal
         SetSittingState(true);
+
+        // Dengarkan event reset loop agar kembali ke Kursi A jika terjadi game over / arrest
+        if (NPC2Manager.Instance != null)
+        {
+            NPC2Manager.Instance.OnLoopResetTriggered += HandleLoopReset;
+        }
+    }
+
+    private void OnDestroy()
+    {
+        if (NPC2Manager.Instance != null)
+        {
+            NPC2Manager.Instance.OnLoopResetTriggered -= HandleLoopReset;
+        }
+    }
+
+    /// <summary>
+    /// Mengembalikan posisi dan rutinitas NPC 1 ke kondisi awal saat loop waktu di-reset
+    /// </summary>
+    public void ResetToSeatA()
+    {
+        StopAllCoroutines();
+        hasTriggeredMove = false;
+        hasSpawnedItem = false;
+        currentState = NPCState.SittingAtSeatA;
+
+        // Kembalikan posisi tepat di Kursi A
+        Vector3 startPos = (seatA != null) ? seatA.position : (Vector3)fallbackSeatAPos;
+        transform.position = new Vector3(startPos.x, startPos.y, fixedZPosition);
+
+        // Atur arah hadap awal di Kursi A (hadap kanan)
+        SetFacing(faceRightAtSeatA);
+
+        // Set state visual duduk
+        SetSittingState(true);
+
+        // Cari referensi koran jika kosong (termasuk yang sedang non-aktif)
+        if (existingItemToActivate == null)
+        {
+            foreach (var t in Resources.FindObjectsOfTypeAll<Transform>())
+            {
+                if (t.hideFlags == HideFlags.None && (t.name == "image 20" || t.name == "Barang_DiMeja"))
+                {
+                    existingItemToActivate = t.gameObject;
+                    break;
+                }
+            }
+        }
+
+        // Kembalikan koran ke atas meja dan sembunyikan sampai jam 11:15 tiba
+        if (existingItemToActivate != null)
+        {
+            Vector3 tablePos = (tableSpawnPoint != null)
+                ? new Vector3(tableSpawnPoint.position.x, tableSpawnPoint.position.y, fixedZPosition)
+                : new Vector3(fallbackTablePosition.x, fallbackTablePosition.y, fixedZPosition);
+            existingItemToActivate.transform.position = tablePos;
+            existingItemToActivate.SetActive(false);
+        }
+
+        Debug.Log($"[TrainNPC] NPC 1 berhasil di-reset ke Kursi A & koran disembunyikan sampai {triggerHour:00}:{triggerMinute:00}.");
+    }
+
+    private void HandleLoopReset(string reason)
+    {
+        ResetToSeatA();
     }
 
     private void LateUpdate()
@@ -494,16 +562,25 @@ public class TrainNPC : MonoBehaviour
             if (pickup == null)
             {
                 pickup = existingItemToActivate.AddComponent<PickupItem>();
+                SpriteRenderer sr = existingItemToActivate.GetComponent<SpriteRenderer>();
+                if (sr != null && sr.sprite != null)
+                {
+                    pickup.SetItemInfo(
+                        "Petunjuk 1: Koran Misterius",
+                        "Koran bertanggal lama 'Daily Newes' yang tertinggal di atas meja gerbong.\n\n" +
+                        "Judul Utama: 'MYSTERY TRAIN DISAPPEARANCE - LAST SEEN POLICE SEARCH'. Berita mengenai hilangnya sebuah kereta ekspres secara misterius beberapa tahun silam...",
+                        sr.sprite
+                    );
+                }
             }
-
-            SpriteRenderer sr = existingItemToActivate.GetComponent<SpriteRenderer>();
-            if (sr != null && sr.sprite != null)
+            else if (string.IsNullOrEmpty(pickup.ItemName))
             {
+                SpriteRenderer sr = existingItemToActivate.GetComponent<SpriteRenderer>();
                 pickup.SetItemInfo(
                     "Petunjuk 1: Koran Misterius",
                     "Koran bertanggal lama 'Daily Newes' yang tertinggal di atas meja gerbong.\n\n" +
                     "Judul Utama: 'MYSTERY TRAIN DISAPPEARANCE - LAST SEEN POLICE SEARCH'. Berita mengenai hilangnya sebuah kereta ekspres secara misterius beberapa tahun silam...",
-                    sr.sprite
+                    sr != null ? sr.sprite : null
                 );
             }
 

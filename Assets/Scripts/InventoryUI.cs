@@ -26,7 +26,7 @@ public class InventoryItem
 /// Mengelola UI Inventaris di pojok kiri bawah layar.
 /// Menyimpan barang yang sudah diambil pemain dan menampilkan tombol untuk
 /// membuka kembali pop-up informasi detail barang tersebut kapan saja.
-/// Mendukung preview langsung di Scene View saat Edit Mode.
+/// Mendukung kustomisasi gambar slot barang (Inventory item.png) dan template visual.
 /// </summary>
 public class InventoryUI : MonoBehaviour
 {
@@ -45,6 +45,26 @@ public class InventoryUI : MonoBehaviour
     [Tooltip("Container nampan tempat tombol-tombol slot barang dimunculkan")]
     [SerializeField] private Transform itemsContainer;
 
+    [Header("Desain & Visual Tombol Slot Barang (Kustomisasi)")]
+    [Tooltip("Gambar/Sprite background untuk setiap tombol slot barang di nampan (misal: Inventory item.png)")]
+    [SerializeField] private Sprite slotBackgroundSprite;
+
+    [Tooltip("Warna background tombol slot barang (gunakan putih jika gambar sudah berwarna)")]
+    [SerializeField] private Color slotBackgroundColor = Color.white;
+
+    [Tooltip("Ukuran tiap tombol slot barang (Lebar x Tinggi)")]
+    [SerializeField] private Vector2 slotSize = new Vector2(230f, 90f);
+
+    [Tooltip("Template GameObject slot barang (opsional). Jika diisi, semua gaya visual, posisi teks & ikon akan di-clone persis saat game dimainkan")]
+    [SerializeField] private GameObject slotTemplate;
+
+    [Header("Visual Tombol Tas (Sheets / Tampilan Terbuka & Tertutup)")]
+    [Tooltip("Gambar/Sprite tombol saat tas belum dibuka / tertutup (default: Inventory.png)")]
+    [SerializeField] private Sprite bagClosedSprite;
+
+    [Tooltip("Gambar/Sprite tombol saat tas dibuka / aktif (default: Inventory Active.png)")]
+    [SerializeField] private Sprite bagOpenSprite;
+
     [Header("Pengaturan Tampilan")]
     [Tooltip("Tombol shortcut keyboard untuk toggle inventaris")]
     [SerializeField] private KeyCode toggleKey = KeyCode.I;
@@ -52,17 +72,28 @@ public class InventoryUI : MonoBehaviour
     [Tooltip("Apakah daftar barang langsung terbuka saat barang baru diambil")]
     [SerializeField] private bool autoOpenOnNewItem = true;
 
+    [Header("Pengaturan Loop Reset")]
+    [Tooltip("Centang agar inventaris dikosongkan kembali saat pemain tertangkap / waktu loop di-reset ke 11:00")]
+    [SerializeField] private bool resetOnLoopFail = true;
+
     // Daftar barang yang saat ini dimiliki pemain
     [SerializeField] private List<InventoryItem> itemsList = new List<InventoryItem>();
 
     // Status apakah nampan daftar barang sedang terbuka
-    private bool isTrayOpen = true;
+    private bool isTrayOpen = false;
 
     // Properti Publik
     public GameObject InventoryRoot => inventoryRoot;
     public Button ToggleBagButton => toggleBagButton;
     public Transform ItemsContainer => itemsContainer;
+    public Sprite SlotBackgroundSprite { get => slotBackgroundSprite; set => slotBackgroundSprite = value; }
+    public Color SlotBackgroundColor { get => slotBackgroundColor; set => slotBackgroundColor = value; }
+    public Vector2 SlotSize { get => slotSize; set => slotSize = value; }
+    public GameObject SlotTemplate { get => slotTemplate; set => slotTemplate = value; }
+    public Sprite BagClosedSprite { get => bagClosedSprite; set => bagClosedSprite = value; }
+    public Sprite BagOpenSprite { get => bagOpenSprite; set => bagOpenSprite = value; }
     public bool IsTrayOpen => isTrayOpen;
+    public List<InventoryItem> ItemsList => itemsList;
 
     private void Awake()
     {
@@ -76,10 +107,15 @@ public class InventoryUI : MonoBehaviour
             return;
         }
 
-        // Bersihkan slot preview jika ada yang tersisa dari Edit Mode
+        EnsureBagSprites();
+
+        // 1. Ambil blueprint desain slot (sprite gambar & ukuran) yang telah diedit pengguna di Scene View
+        CaptureSlotTemplateFromScene();
+
+        // 2. Bersihkan slot preview agar tas mulai dalam keadaan kosong saat Play
         ClearPreviewSlots();
 
-        // Jika UI belum dirakit di Inspector, bangun otomatis sekarang!
+        // 3. Bangun UI jika belum ada
         if (inventoryRoot == null || itemsContainer == null || toggleBagButton == null)
         {
             BuildInventoryUIAutomatically();
@@ -92,19 +128,65 @@ public class InventoryUI : MonoBehaviour
             toggleBagButton.onClick.AddListener(ToggleBagTray);
         }
 
-        UpdateBagButtonBadge();
+        // Awal mula tas dalam keadaan tertutup
+        isTrayOpen = false;
+        if (itemsContainer != null)
+        {
+            itemsContainer.gameObject.SetActive(false);
+        }
+
+        UpdateBagButtonVisual();
+        UpdateInventoryVisibility();
     }
 
     private void Start()
     {
-        ClearPreviewSlots();
+        if (NPC2Manager.Instance != null)
+        {
+            NPC2Manager.Instance.OnLoopResetTriggered += HandleLoopReset;
+        }
+
+        UpdateInventoryVisibility();
         RefreshItemsUI();
+    }
+
+    private void OnDestroy()
+    {
+        if (NPC2Manager.Instance != null)
+        {
+            NPC2Manager.Instance.OnLoopResetTriggered -= HandleLoopReset;
+        }
+    }
+
+    /// <summary>
+    /// Mengosongkan seluruh isi tas dan menyembunyikan inventaris saat loop waktu ter-reset ke 11:00.
+    /// </summary>
+    public void ResetInventory()
+    {
+        if (itemsList != null)
+        {
+            itemsList.Clear();
+        }
+        SetTrayOpen(false);
+        UpdateInventoryVisibility();
+        RefreshItemsUI();
+    }
+
+    private void HandleLoopReset(string reason)
+    {
+        if (resetOnLoopFail)
+        {
+            ResetInventory();
+        }
     }
 
     private void Update()
     {
         // Cegah input jika pop-up informasi atau dialog sedang terbuka
-        if (ItemPopupUI.IsOpen || NPCDialogueUI.IsOpen) return;
+        if (ItemPopupUI.IsOpen || NPCDialogueUI.IsOpen || SuitcaseLockUI.IsOpen) return;
+
+        // Jika belum ada barang yang ditemukan, shortcut 'I' tidak aktif
+        if (itemsList == null || itemsList.Count == 0) return;
 
         // Shortcut keyboard 'I' untuk buka/tutup tas inventaris
         if (Input.GetKeyDown(toggleKey))
@@ -114,8 +196,89 @@ public class InventoryUI : MonoBehaviour
     }
 
     /// <summary>
+    /// Memperbarui visibilitas inventaris:
+    /// Jika belum ada barang yang ditemukan (itemsList kosong), sembunyikan tas dari layar!
+    /// Begitu ada barang yang ditemukan, tas baru dimunculkan.
+    /// </summary>
+    public void UpdateInventoryVisibility()
+    {
+        bool hasItems = itemsList != null && itemsList.Count > 0;
+
+        if (inventoryRoot != null)
+        {
+            inventoryRoot.SetActive(hasItems);
+        }
+        else if (toggleBagButton != null)
+        {
+            toggleBagButton.gameObject.SetActive(hasItems);
+        }
+
+        if (!hasItems)
+        {
+            isTrayOpen = false;
+            if (itemsContainer != null)
+            {
+                itemsContainer.gameObject.SetActive(false);
+            }
+        }
+        else
+        {
+            UpdateBagButtonVisual();
+        }
+    }
+
+    /// <summary>
+    /// Memastikan sprite tas (Inventory.png & Inventory Active.png) terhubung otomatis
+    /// </summary>
+    private void EnsureBagSprites()
+    {
+#if UNITY_EDITOR
+        if (bagClosedSprite == null)
+        {
+            bagClosedSprite = UnityEditor.AssetDatabase.LoadAssetAtPath<Sprite>("Assets/Aset/Inventory.png");
+        }
+        if (bagOpenSprite == null)
+        {
+            bagOpenSprite = UnityEditor.AssetDatabase.LoadAssetAtPath<Sprite>("Assets/Aset/Inventory Active.png");
+        }
+#endif
+    }
+
+    /// <summary>
+    /// Mengubah sprite tombol tas sesuai state:
+    /// - Tertutup / Belum dibuka: memakai Inventory.png (bagClosedSprite)
+    /// - Terbuka: memakai Inventory Active.png (bagOpenSprite)
+    /// </summary>
+    public void UpdateBagButtonVisual()
+    {
+        EnsureBagSprites();
+        if (toggleBagButton == null) return;
+
+        Image btnImg = toggleBagButton.GetComponent<Image>();
+        if (btnImg != null)
+        {
+            Sprite targetSprite = isTrayOpen ? bagOpenSprite : bagClosedSprite;
+            if (targetSprite != null)
+            {
+                btnImg.sprite = targetSprite;
+                btnImg.color = Color.white;
+                btnImg.preserveAspect = true;
+            }
+        }
+
+        // Matikan outline bawaan agar icon sprite tas terlihat bersih dan sesuai bentuknya
+        Outline outline = toggleBagButton.GetComponent<Outline>();
+        if (outline != null && (bagClosedSprite != null || bagOpenSprite != null))
+        {
+            outline.enabled = false;
+        }
+
+        UpdateBagButtonBadge();
+    }
+
+    /// <summary>
     /// Menambahkan barang yang baru diambil pemain ke inventaris.
-    /// Otomatis membuat tombol barang di kiri bawah agar bisa diklik ulang!
+    /// Otomatis membuat tombol barang di kiri bawah dengan desain kustom kamu!
     /// </summary>
     public void AddItem(string title, string description, Sprite icon = null)
     {
@@ -134,11 +297,16 @@ public class InventoryUI : MonoBehaviour
             if (icon != null) existing.icon = icon;
         }
 
-        UpdateBagButtonBadge();
+        // Munculkan inventaris karena sekarang sudah ada barang yang ditemukan!
+        UpdateInventoryVisibility();
 
         if (autoOpenOnNewItem)
         {
             SetTrayOpen(true);
+        }
+        else
+        {
+            UpdateBagButtonVisual();
         }
 
         RefreshItemsUI();
@@ -163,11 +331,22 @@ public class InventoryUI : MonoBehaviour
 
     public void SetTrayOpen(bool open)
     {
+        // Jika belum ada barang yang ditemukan, jangan bisa dibuka
+        if (open && (itemsList == null || itemsList.Count == 0))
+        {
+            isTrayOpen = false;
+            if (itemsContainer != null) itemsContainer.gameObject.SetActive(false);
+            UpdateBagButtonVisual();
+            return;
+        }
+
         isTrayOpen = open;
         if (itemsContainer != null)
         {
             itemsContainer.gameObject.SetActive(isTrayOpen);
         }
+
+        UpdateBagButtonVisual();
     }
 
     /// <summary>
@@ -177,7 +356,14 @@ public class InventoryUI : MonoBehaviour
     {
         if (bagButtonText != null)
         {
-            bagButtonText.text = $"🎒 TAS ({itemsList.Count}) [I]";
+            if (bagClosedSprite != null || bagOpenSprite != null)
+            {
+                bagButtonText.text = itemsList.Count > 0 ? itemsList.Count.ToString() : "";
+            }
+            else
+            {
+                bagButtonText.text = $"TAS ({itemsList.Count}) [I]";
+            }
         }
     }
 
@@ -191,7 +377,13 @@ public class InventoryUI : MonoBehaviour
         // Bersihkan tombol-tombol lama
         for (int i = itemsContainer.childCount - 1; i >= 0; i--)
         {
-            Destroy(itemsContainer.GetChild(i).gameObject);
+            Transform child = itemsContainer.GetChild(i);
+            // Jangan hapus Slot_Template blueprint
+            if (slotTemplate != null && child.gameObject == slotTemplate) continue;
+            if (child.name == "Slot_Template") continue;
+
+            if (Application.isPlaying) Destroy(child.gameObject);
+            else DestroyImmediate(child.gameObject);
         }
 
         // Jika tas masih kosong, jangan buat tombol apa-apa
@@ -208,30 +400,171 @@ public class InventoryUI : MonoBehaviour
     }
 
     /// <summary>
-    /// Membuat satu tombol barang di dalam container pojok kiri bawah
+    /// Mengadopsi slot preview atau slot yang telah dimodifikasi pengguna di Scene View
+    /// agar desain gambar dan ukurannya otomatis tersimpan dan digunakan saat Play Mode!
     /// </summary>
-    private GameObject CreateItemSlotButton(InventoryItem item, bool isPreview)
+    public void CaptureSlotTemplateFromScene()
     {
-        string slotName = isPreview ? $"[PREVIEW] ItemSlot_{item.title}" : $"ItemSlot_{item.title}";
-        GameObject slotObj = new GameObject(slotName, typeof(RectTransform), typeof(CanvasRenderer), typeof(Image), typeof(Button));
+        if (itemsContainer == null) return;
+
+        // 1. Cek jika sudah ada Slot_Template khusus
+        Transform existingTpl = itemsContainer.Find("Slot_Template");
+        if (existingTpl != null)
+        {
+            slotTemplate = existingTpl.gameObject;
+            slotTemplate.SetActive(false);
+
+            Image img = slotTemplate.GetComponent<Image>();
+            if (img != null && img.sprite != null)
+            {
+                slotBackgroundSprite = img.sprite;
+                slotBackgroundColor = img.color;
+            }
+            RectTransform rt = slotTemplate.GetComponent<RectTransform>();
+            if (rt != null && rt.sizeDelta.y > 0)
+            {
+                slotSize = rt.sizeDelta;
+            }
+            return;
+        }
+
+        // 2. Jika belum ada Slot_Template, cari slot preview yang diedit pengguna di Scene
+        for (int i = 0; i < itemsContainer.childCount; i++)
+        {
+            Transform child = itemsContainer.GetChild(i);
+            if (child.name.StartsWith("[PREVIEW]"))
+            {
+                // Duplikat menjadi template blueprint permanen yang tersembunyi
+                GameObject tplObj = Instantiate(child.gameObject, itemsContainer);
+                tplObj.name = "Slot_Template";
+                tplObj.SetActive(false);
+                slotTemplate = tplObj;
+
+                Image img = tplObj.GetComponent<Image>();
+                if (img != null && img.sprite != null)
+                {
+                    slotBackgroundSprite = img.sprite;
+                    slotBackgroundColor = img.color;
+                }
+                RectTransform rt = tplObj.GetComponent<RectTransform>();
+                if (rt != null && rt.sizeDelta.y > 0)
+                {
+                    slotSize = rt.sizeDelta;
+                }
+                break;
+            }
+        }
+
+        // 3. Fallback jika slotBackgroundSprite masih kosong, cari otomatis "Inventory item.png" di project
+        if (slotBackgroundSprite == null)
+        {
+#if UNITY_EDITOR
+            slotBackgroundSprite = UnityEditor.AssetDatabase.LoadAssetAtPath<Sprite>("Assets/Aset/Inventory item.png");
+            if (slotBackgroundSprite != null)
+            {
+                slotBackgroundColor = Color.white;
+            }
+#endif
+        }
+    }
+
+    /// <summary>
+    /// Membuat satu tombol barang menggunakan template visual atau sprite kustom
+    /// </summary>
+    public GameObject CreateItemSlotButton(InventoryItem item, bool isPreview)
+    {
+        GameObject slotObj = null;
+
+        // OPSI A: Clone dari Slot_Template jika ada (semua visual kamu akan ter-copy 100%)
+        if (slotTemplate != null)
+        {
+            slotObj = Instantiate(slotTemplate, itemsContainer);
+            slotObj.name = isPreview ? $"[PREVIEW] ItemSlot_{item.title}" : $"ItemSlot_{item.title}";
+            slotObj.SetActive(true);
+
+            // 1. Gambar Ikon Barang
+            Transform iconT = slotObj.transform.Find("Icon");
+            if (iconT != null)
+            {
+                Image iconImg = iconT.GetComponent<Image>();
+                if (iconImg != null)
+                {
+                    iconImg.preserveAspect = true;
+                    if (item.icon != null)
+                    {
+                        iconImg.sprite = item.icon;
+                        iconImg.color = Color.white;
+                        iconImg.enabled = true;
+                    }
+                    else
+                    {
+                        iconImg.color = new Color(1f, 0.82f, 0.25f, 1f);
+                    }
+                }
+            }
+
+            // 2. Teks Judul Barang
+            Transform titleT = slotObj.transform.Find("TitleText") ?? slotObj.transform.Find("Title");
+            if (titleT != null)
+            {
+                TextMeshProUGUI tTMP = titleT.GetComponent<TextMeshProUGUI>();
+                if (tTMP != null) tTMP.text = item.title;
+            }
+
+            // 3. Teks Petunjuk
+            Transform hintT = slotObj.transform.Find("HintText") ?? slotObj.transform.Find("Hint");
+            if (hintT != null)
+            {
+                TextMeshProUGUI hTMP = hintT.GetComponent<TextMeshProUGUI>();
+                if (hTMP != null) hTMP.text = "Klik untuk baca";
+            }
+
+            // 4. Tombol Klik
+            Button slotBtn = slotObj.GetComponent<Button>();
+            if (slotBtn != null)
+            {
+                slotBtn.onClick.RemoveAllListeners();
+                slotBtn.onClick.AddListener(() => InspectItem(item));
+            }
+
+            return slotObj;
+        }
+
+        // OPSI B: Buat baru secara dinamis menggunakan slotBackgroundSprite kustom
+        string sName = isPreview ? $"[PREVIEW] ItemSlot_{item.title}" : $"ItemSlot_{item.title}";
+        slotObj = new GameObject(sName, typeof(RectTransform), typeof(CanvasRenderer), typeof(Image), typeof(Button));
         slotObj.transform.SetParent(itemsContainer, false);
 
         RectTransform slotRT = slotObj.GetComponent<RectTransform>();
-        slotRT.sizeDelta = new Vector2(230f, 52f);
+        slotRT.sizeDelta = slotSize;
 
         Image slotImg = slotObj.GetComponent<Image>();
-        slotImg.color = new Color(0.12f, 0.15f, 0.20f, 0.95f); // Dark Charcoal Blue
+        Sprite bgSprite = slotBackgroundSprite;
+#if UNITY_EDITOR
+        if (bgSprite == null)
+        {
+            bgSprite = UnityEditor.AssetDatabase.LoadAssetAtPath<Sprite>("Assets/Aset/Inventory item.png");
+        }
+#endif
+        if (bgSprite != null)
+        {
+            slotImg.sprite = bgSprite;
+            slotImg.color = slotBackgroundColor;
+        }
+        else
+        {
+            slotImg.color = new Color(0.12f, 0.15f, 0.20f, 0.95f);
+            Outline outline = slotObj.AddComponent<Outline>();
+            outline.effectColor = new Color(0.9f, 0.75f, 0.25f, 0.8f);
+            outline.effectDistance = new Vector2(2f, -2f);
+        }
 
-        Outline outline = slotObj.AddComponent<Outline>();
-        outline.effectColor = new Color(0.9f, 0.75f, 0.25f, 0.8f); // Gold Border
-        outline.effectDistance = new Vector2(2f, -2f);
-
-        Button slotBtn = slotObj.GetComponent<Button>();
-        ColorBlock colors = slotBtn.colors;
+        Button btn = slotObj.GetComponent<Button>();
+        ColorBlock colors = btn.colors;
         colors.normalColor = Color.white;
         colors.highlightedColor = new Color(1.2f, 1.15f, 0.8f, 1f);
         colors.pressedColor = new Color(0.8f, 0.8f, 0.8f, 1f);
-        slotBtn.colors = colors;
+        btn.colors = colors;
 
         // 1. Gambar Ikon Barang (Kiri)
         GameObject iconObj = new GameObject("Icon", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
@@ -240,36 +573,19 @@ public class InventoryUI : MonoBehaviour
         iconRT.anchorMin = new Vector2(0f, 0.5f);
         iconRT.anchorMax = new Vector2(0f, 0.5f);
         iconRT.pivot = new Vector2(0f, 0.5f);
-        iconRT.anchoredPosition = new Vector2(8f, 0f);
-        iconRT.sizeDelta = new Vector2(36f, 36f);
+        iconRT.anchoredPosition = new Vector2(10f, 0f);
+        iconRT.sizeDelta = new Vector2(40f, 40f);
 
-        Image iconImg = iconObj.GetComponent<Image>();
-        iconImg.preserveAspect = true;
+        Image iImg = iconObj.GetComponent<Image>();
+        iImg.preserveAspect = true;
         if (item.icon != null)
         {
-            iconImg.sprite = item.icon;
-            iconImg.color = Color.white;
+            iImg.sprite = item.icon;
+            iImg.color = Color.white;
         }
         else
         {
-            iconImg.color = new Color(1f, 0.82f, 0.25f, 1f);
-        }
-
-        // Simbol teks cadangan jika ikon belum ada sprite
-        if (item.icon == null)
-        {
-            GameObject symObj = new GameObject("SymbolText", typeof(RectTransform));
-            symObj.transform.SetParent(iconObj.transform, false);
-            RectTransform symRT = symObj.GetComponent<RectTransform>();
-            symRT.anchorMin = Vector2.zero;
-            symRT.anchorMax = Vector2.one;
-            symRT.sizeDelta = Vector2.zero;
-
-            TextMeshProUGUI symTMP = symObj.AddComponent<TextMeshProUGUI>();
-            symTMP.text = "✉";
-            symTMP.fontSize = 20;
-            symTMP.alignment = TextAlignmentOptions.Center;
-            symTMP.color = new Color(0.15f, 0.15f, 0.15f, 1f);
+            iImg.color = new Color(1f, 0.82f, 0.25f, 1f);
         }
 
         // 2. Teks Judul Barang
@@ -279,36 +595,34 @@ public class InventoryUI : MonoBehaviour
         titleRT.anchorMin = new Vector2(0f, 0.5f);
         titleRT.anchorMax = new Vector2(0f, 0.5f);
         titleRT.pivot = new Vector2(0f, 0.5f);
-        titleRT.anchoredPosition = new Vector2(52f, 10f);
-        titleRT.sizeDelta = new Vector2(170f, 22f);
+        titleRT.anchoredPosition = new Vector2(58f, 12f);
+        titleRT.sizeDelta = new Vector2(165f, 24f);
 
         TextMeshProUGUI titleTMP = titleObj.AddComponent<TextMeshProUGUI>();
         titleTMP.text = item.title;
         titleTMP.fontSize = 15;
         titleTMP.fontStyle = FontStyles.Bold;
         titleTMP.alignment = TextAlignmentOptions.Left;
-        titleTMP.color = new Color(1f, 0.88f, 0.45f, 1f); // Emas cerah
+        titleTMP.color = new Color(1f, 0.88f, 0.45f, 1f);
         titleTMP.overflowMode = TextOverflowModes.Ellipsis;
 
-        // 3. Teks Petunjuk 'Klik untuk baca'
+        // 3. Teks Petunjuk
         GameObject hintObj = new GameObject("HintText", typeof(RectTransform));
         hintObj.transform.SetParent(slotObj.transform, false);
         RectTransform hintRT = hintObj.GetComponent<RectTransform>();
         hintRT.anchorMin = new Vector2(0f, 0.5f);
         hintRT.anchorMax = new Vector2(0f, 0.5f);
         hintRT.pivot = new Vector2(0f, 0.5f);
-        hintRT.anchoredPosition = new Vector2(52f, -11f);
-        hintRT.sizeDelta = new Vector2(170f, 18f);
+        hintRT.anchoredPosition = new Vector2(58f, -12f);
+        hintRT.sizeDelta = new Vector2(165f, 20f);
 
         TextMeshProUGUI hintTMP = hintObj.AddComponent<TextMeshProUGUI>();
-        hintTMP.text = "🔍 Klik untuk baca";
+        hintTMP.text = "Klik untuk baca";
         hintTMP.fontSize = 11;
         hintTMP.alignment = TextAlignmentOptions.Left;
-        hintTMP.color = new Color(0.75f, 0.82f, 0.90f, 0.85f); // Cyan-gray lembut
+        hintTMP.color = new Color(0.75f, 0.82f, 0.90f, 0.85f);
 
-        // Hubungkan aksi klik untuk membuka kembali pop-up informasi barang
-        slotBtn.onClick.AddListener(() => InspectItem(item));
-
+        btn.onClick.AddListener(() => InspectItem(item));
         return slotObj;
     }
 
@@ -330,9 +644,19 @@ public class InventoryUI : MonoBehaviour
         if (itemsContainer != null) itemsContainer.gameObject.SetActive(true);
 
         EnsureTrayVisual();
+        CaptureSlotTemplateFromScene();
 
         // Buat slot contoh (preview) jika container masih kosong
-        if (itemsContainer != null && itemsContainer.childCount == 0)
+        int existingPreviews = 0;
+        if (itemsContainer != null)
+        {
+            for (int i = 0; i < itemsContainer.childCount; i++)
+            {
+                if (itemsContainer.GetChild(i).name.StartsWith("[PREVIEW]")) existingPreviews++;
+            }
+        }
+
+        if (itemsContainer != null && existingPreviews == 0)
         {
 #if UNITY_EDITOR
             Sprite s1 = UnityEditor.AssetDatabase.LoadAssetAtPath<Sprite>("Assets/Aset/Petunjuk 1.png");
@@ -366,6 +690,8 @@ public class InventoryUI : MonoBehaviour
     [ContextMenu("🙈 Bersihkan / Sembunyikan Preview dari Scene")]
     public void HidePreviewInScene()
     {
+        // Tangkap desain sebelum dibersihkan
+        CaptureSlotTemplateFromScene();
         ClearPreviewSlots();
 
 #if UNITY_EDITOR
@@ -396,7 +722,7 @@ public class InventoryUI : MonoBehaviour
     }
 
     /// <summary>
-    /// Memastikan Items_Tray memiliki Image background opsional yang bisa diatur gambarnya oleh user
+    /// Memastikan Items_Tray memiliki Image background opsional
     /// </summary>
     public void EnsureTrayVisual()
     {
@@ -406,7 +732,7 @@ public class InventoryUI : MonoBehaviour
         if (trayImg == null)
         {
             trayImg = itemsContainer.gameObject.AddComponent<Image>();
-            trayImg.color = new Color(0.08f, 0.10f, 0.14f, 0.70f); // Panel semi-transparan elegan
+            trayImg.color = new Color(0.08f, 0.10f, 0.14f, 0.70f);
             trayImg.raycastTarget = false;
         }
     }
@@ -444,6 +770,7 @@ public class InventoryUI : MonoBehaviour
             this.bagButtonText = this.toggleBagButton != null ? this.toggleBagButton.GetComponentInChildren<TextMeshProUGUI>() : null;
             this.itemsContainer = existingRoot.Find("Items_Tray");
             EnsureTrayVisual();
+            CaptureSlotTemplateFromScene();
             return;
         }
 
@@ -468,7 +795,7 @@ public class InventoryUI : MonoBehaviour
         btnRT.sizeDelta = new Vector2(230f, 48f);
 
         Image btnImg = btnObj.GetComponent<Image>();
-        btnImg.color = new Color(0.10f, 0.12f, 0.16f, 0.95f); // Dark luxury
+        btnImg.color = new Color(0.10f, 0.12f, 0.16f, 0.95f);
 
         Outline btnOutline = btnObj.AddComponent<Outline>();
         btnOutline.effectColor = new Color(0.9f, 0.75f, 0.25f, 0.9f);
@@ -489,11 +816,11 @@ public class InventoryUI : MonoBehaviour
         btnTextRT.sizeDelta = Vector2.zero;
 
         TextMeshProUGUI bTMP = btnTextObj.AddComponent<TextMeshProUGUI>();
-        bTMP.text = "🎒 TAS (0) [I]";
+        bTMP.text = "TAS (0) [I]";
         bTMP.fontSize = 18;
         bTMP.fontStyle = FontStyles.Bold;
         bTMP.alignment = TextAlignmentOptions.Center;
-        bTMP.color = new Color(1f, 0.85f, 0.35f, 1f); // Emas
+        bTMP.color = new Color(1f, 0.85f, 0.35f, 1f);
 
         // 3. Container Slot Barang (Items_Tray)
         GameObject containerObj = new GameObject("Items_Tray", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
@@ -528,6 +855,8 @@ public class InventoryUI : MonoBehaviour
 
         btn.onClick.RemoveAllListeners();
         btn.onClick.AddListener(ToggleBagTray);
+
+        CaptureSlotTemplateFromScene();
 
         Debug.Log("[InventoryUI] UI Inventaris di pojok kiri bawah berhasil dirakit otomatis di Canvas!");
     }

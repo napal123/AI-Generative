@@ -1,0 +1,253 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <title>Preview Animasi NPC 2 (Ibu-ibu Penumpang Koper)</title>
+  <style>
+    :root {
+      --bg-primary: #12151c;
+      --bg-card: #1c2230;
+      --accent: #2ecc71;
+      --accent-glow: rgba(46, 204, 113, 0.3);
+      --text-main: #f1f5f9;
+      --text-muted: #94a3b8;
+      --border: #2d3748;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; }
+
+    body {
+      background-color: var(--bg-primary);
+      color: var(--text-main);
+      padding: 30px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      min-height: 100vh;
+    }
+
+    .container {
+      max-width: 1000px;
+      width: 100%;
+    }
+
+    header {
+      text-align: center;
+      margin-bottom: 30px;
+    }
+
+    h1 {
+      font-size: 2rem;
+      margin-bottom: 8px;
+      color: #ffffff;
+    }
+
+    p.subtitle {
+      color: var(--text-muted);
+      font-size: 1rem;
+    }
+
+    .grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 25px;
+      margin-bottom: 30px;
+    }
+
+    .card {
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 24px;
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4);
+    }
+
+    .preview-box {
+      background: #0b0d13;
+      border: 2px dashed var(--border);
+      border-radius: 8px;
+      height: 380px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      position: relative;
+      overflow: hidden;
+      margin-bottom: 16px;
+    }
+
+    .floor-line {
+      position: absolute;
+      bottom: 25px;
+      width: 90%;
+      height: 2px;
+      background: #334155;
+    }
+
+    .char-sprite {
+      height: 320px;
+      image-rendering: pixelated;
+      transition: transform 0.15s ease;
+      z-index: 2;
+    }
+
+    .char-sprite.flip-left {
+      transform: scaleX(-1);
+    }
+
+    .controls {
+      display: flex;
+      gap: 10px;
+      flex-wrap: wrap;
+      justify-content: center;
+    }
+
+    button {
+      background: #252e40;
+      color: var(--text-main);
+      border: 1px solid var(--border);
+      padding: 8px 16px;
+      border-radius: 6px;
+      cursor: pointer;
+      font-size: 0.9rem;
+      font-weight: 500;
+      transition: all 0.2s;
+    }
+
+    button:hover {
+      background: #323d54;
+      border-color: #475569;
+    }
+
+    button.active {
+      background: var(--accent);
+      color: #0b0d13;
+      border-color: var(--accent);
+      font-weight: 600;
+      box-shadow: 0 0 12px var(--accent-glow);
+    }
+
+    .info-list {
+      list-style: none;
+      font-size: 0.95rem;
+      line-height: 1.8;
+      color: #cbd5e1;
+    }
+
+    .info-list li strong {
+      color: var(--accent);
+    }
+
+    .badge {
+      display: inline-block;
+      padding: 2px 8px;
+      border-radius: 4px;
+      font-size: 0.75rem;
+      font-weight: 600;
+      background: #334155;
+      color: #f8fafc;
+      margin-right: 6px;
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <h1>🎬 Preview Animasi & Orientasi NPC 2 (Ibu-ibu)</h1>
+      <p class="subtitle">Animasi jalan dinamis, duduk di kursi, berdiri memeriksa koper, serta hadap depan/belakang otomatis</p>
+    </header>
+
+    <div class="grid">
+      <!-- Player Card -->
+      <div class="card">
+        <h2 style="font-size: 1.25rem; margin-bottom: 12px; color: #fff;">Interactive Viewport</h2>
+        <div class="preview-box">
+          <div class="floor-line"></div>
+          <img id="npcSprite" class="char-sprite" src="Assets/Aset/Anim/NPC Ibu Ibu/Mask group (4).png" alt="NPC 2">
+        </div>
+        <div class="controls" style="margin-bottom: 12px;">
+          <button id="btnDuduk" class="active" onclick="setState('duduk')">🪑 0: Duduk</button>
+          <button id="btnBerdiri" onclick="setState('berdiri')">🧍 1: Berdiri</button>
+          <button id="btnJalan" onclick="setState('jalan')">🚶 2: Jalan (Loop)</button>
+        </div>
+        <div class="controls">
+          <button id="btnHadapKiri" class="active" onclick="setFacing(false)">⬅️ Hadap Kiri (Kursi / Meja)</button>
+          <button id="btnHadapKanan" onclick="setFacing(true)">➡️ Hadap Kanan (Menuju Toilet)</button>
+        </div>
+      </div>
+
+      <!-- Logic Summary Card -->
+      <div class="card">
+        <h2 style="font-size: 1.25rem; margin-bottom: 12px; color: #fff;">Konfigurasi Game Logic</h2>
+        <ul class="info-list">
+          <li><span class="badge">DUDUK</span> <strong>State 0:</strong> Duduk menjaga koper di kursi meja Gerbong 2. Hadap <em>Kiri</em> (<code>localScale.x = -0.85</code>).</li>
+          <li><span class="badge">KE TOILET</span> <strong>Pukul 11:20:</strong> Berdiri (State 1) selama 0.6 detik, berbalik hadap <em>Kanan</em> (<code>localScale.x = +0.85</code>), berjalan (State 2) melintasi lorong ke pintu toilet (X: 1.0 &rarr; 14.05).</li>
+          <li><span class="badge">DI TOILET</span> <strong>Pukul 11:20 - 11:28:</strong> Sembunyi di dalam toilet (Renderer disabled). Koper ditinggalkan kosong tanpa pengawasan.</li>
+          <li><span class="badge">KEMBALI</span> <strong>Pukul 11:28:</strong> Keluar toilet, hadap <em>Kiri</em> (<code>localScale.x = -0.85</code>), berjalan kembali menuju meja (X: 14.05 &rarr; 1.0).</li>
+          <li><span class="badge">PERIKSA</span> <strong>Evaluasi:</strong> Tiba di meja, berdiri memeriksa koper (State 1) menghadap ke kiri selama 0.8 detik, kemudian duduk kembali (State 0).</li>
+          <li><span class="badge">VISUAL</span> <strong>Art Fidelity:</strong> Gaun Victoria hijau zamrud asli, renda bordir halus, sarung tangan renda, dan sepatu bot kulit era Victoria.</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const spriteEl = document.getElementById('npcSprite');
+    const dudukPath = 'Assets/Aset/Anim/NPC Ibu Ibu/Mask group (4).png';
+    const berdiriPath = 'Assets/Aset/Anim/NPC Ibu Ibu/NPC2_Berdiri.png';
+    const walkFrames = [];
+    for (let i = 0; i < 8; i++) {
+      walkFrames.push(`Assets/Aset/Anim/NPC Ibu Ibu/jalan/NPC2_Walk_${i}.png`);
+    }
+
+    let currentState = 'duduk';
+    let isFacingRight = false; // default sitting faces left
+    let walkInterval = null;
+    let walkFrameIdx = 0;
+
+    function setState(state) {
+      currentState = state;
+      document.querySelectorAll('.controls button').forEach(b => {
+        if (b.id === 'btnDuduk' || b.id === 'btnBerdiri' || b.id === 'btnJalan') {
+          b.classList.remove('active');
+        }
+      });
+
+      if (walkInterval) {
+        clearInterval(walkInterval);
+        walkInterval = null;
+      }
+
+      if (state === 'duduk') {
+        document.getElementById('btnDuduk').classList.add('active');
+        spriteEl.src = dudukPath;
+      } else if (state === 'berdiri') {
+        document.getElementById('btnBerdiri').classList.add('active');
+        spriteEl.src = berdiriPath;
+      } else if (state === 'jalan') {
+        document.getElementById('btnJalan').classList.add('active');
+        walkFrameIdx = 0;
+        spriteEl.src = walkFrames[walkFrameIdx];
+        walkInterval = setInterval(() => {
+          walkFrameIdx = (walkFrameIdx + 1) % 8;
+          spriteEl.src = walkFrames[walkFrameIdx];
+        }, 100); // 10 fps
+      }
+    }
+
+    function setFacing(faceRight) {
+      isFacingRight = faceRight;
+      document.getElementById('btnHadapKiri').classList.toggle('active', !faceRight);
+      document.getElementById('btnHadapKanan').classList.toggle('active', faceRight);
+
+      if (faceRight) {
+        spriteEl.classList.remove('flip-left');
+      } else {
+        spriteEl.classList.add('flip-left');
+      }
+    }
+
+    // Initial setting
+    setFacing(false);
+  </script>
+</body>
+</html>

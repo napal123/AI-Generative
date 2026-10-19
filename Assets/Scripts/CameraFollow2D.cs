@@ -185,8 +185,9 @@ public class CameraFollow2D : MonoBehaviour
                 ? currentCarriage.BackgroundSprite.bounds.center.x 
                 : currentCarriage.transform.position.x;
 
-            // Jika target berada lebih dari 12 unit dari pusat gerbong saat ini, sinkronkan ke gerbong target!
-            if (Mathf.Abs(target.position.x - cX) > 12f)
+            // Jika target berada lebih dari 20 unit dari pusat gerbong saat ini (jarak antar pusat gerbong ~37 unit),
+            // sinkronkan ke gerbong terdekat!
+            if (Mathf.Abs(target.position.x - cX) > 20f)
             {
                 TrainCarriage newCarriage = FindCarriageForPosition(target.position);
                 if (newCarriage != null && newCarriage != currentCarriage)
@@ -241,35 +242,25 @@ public class CameraFollow2D : MonoBehaviour
     /// </summary>
     public void GetCurrentClampingBounds(out float minX, out float maxX)
     {
+        // 1. Selalu prioritaskan batas kamera khusus dari TrainCarriage gerbong yang sedang aktif
+        if (currentCarriage != null)
+        {
+            if (cam == null) cam = GetComponent<Camera>();
+            currentCarriage.GetCameraLimits(cam, out minX, out maxX);
+            return;
+        }
+
+        // 2. Fallback jika pemain berada di luar gerbong apapun:
         if (limitMode == CameraLimitMode.ManualWorldCoordinates)
         {
             minX = minCameraX;
             maxX = maxCameraX;
         }
-        else if (limitMode == CameraLimitMode.CarriageOffset)
+        else
         {
-            float centerX = 0f;
-            if (currentCarriage != null)
-            {
-                centerX = (currentCarriage.BackgroundSprite != null) 
-                    ? currentCarriage.BackgroundSprite.bounds.center.x 
-                    : currentCarriage.transform.position.x;
-            }
+            float centerX = transform.position.x;
             minX = centerX + minCameraX;
             maxX = centerX + maxCameraX;
-        }
-        else // FromTrainCarriage
-        {
-            if (currentCarriage != null)
-            {
-                if (cam == null) cam = GetComponent<Camera>();
-                currentCarriage.GetCameraLimits(cam, out minX, out maxX);
-            }
-            else
-            {
-                minX = minCameraX;
-                maxX = maxCameraX;
-            }
         }
 
         // Pastikan min <= max
@@ -323,23 +314,7 @@ public class CameraFollow2D : MonoBehaviour
         TrainCarriage[] carriages = FindObjectsOfType<TrainCarriage>();
         if (carriages == null || carriages.Length == 0) return null;
 
-        // 1. Utamakan gerbong yang melingkupi posisi target (berdasarkan bounds sprite)
-        foreach (var c in carriages)
-        {
-            if (c == null) continue;
-            SpriteRenderer bg = c.BackgroundSprite;
-            if (bg != null)
-            {
-                Bounds b = bg.bounds;
-                // Toleransi 6 unit agar spawn point di dekat pintu tetap terdeteksi
-                if (pos.x >= b.min.x - 6f && pos.x <= b.max.x + 6f)
-                {
-                    return c;
-                }
-            }
-        }
-
-        // 2. Fallback: Cari gerbong terdekat berdasarkan jarak horizontal
+        // Cari gerbong dengan jarak horizontal terdekat dari posisi target
         TrainCarriage bestCarriage = null;
         float closestDist = float.MaxValue;
 
@@ -372,15 +347,11 @@ public class CameraFollow2D : MonoBehaviour
             backgroundSprite = carriage.BackgroundSprite;
         }
 
-        // Jika mode FromTrainCarriage, tampilkan nilai dari gerbong
-        if (limitMode == CameraLimitMode.FromTrainCarriage)
-        {
-            if (cam == null) cam = GetComponent<Camera>();
-            carriage.GetCameraLimits(cam, out minCameraX, out maxCameraX);
-        }
+        if (cam == null) cam = GetComponent<Camera>();
+        carriage.GetCameraLimits(cam, out minCameraX, out maxCameraX);
 
         GetCurrentClampingBounds(out float minX, out float maxX);
-        Debug.Log($"[CameraFollow2D] Gerbong aktif: {carriage.CarriageName} -> Batas World: minX={minX:F2}, maxX={maxX:F2}");
+        Debug.Log($"[CameraFollow2D] Gerbong aktif: {carriage.CarriageName} -> Batas Kamera World: minX={minX:F2}, maxX={maxX:F2}");
     }
 
     /// <summary>

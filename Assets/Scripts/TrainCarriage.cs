@@ -16,15 +16,20 @@ public class TrainCarriage : MonoBehaviour
     [SerializeField] private SpriteRenderer backgroundSprite;
 
     [Header("Batas Gerak Pemain di Gerbong Ini")]
-    [Tooltip("Otomatis hitung batas kiri & kanan pemain berdasarkan lebar gambar background")]
-    [SerializeField] private bool autoCalculateLimitsFromBackground = true;
+    [Tooltip("Gunakan batas pemain manual (manualMinX & manualMaxX) di bawah agar angka yang Anda atur langsung berfungsi")]
+    [SerializeField] private bool useCustomPlayerLimits = true;
+
+    [Tooltip("Batas manual X paling kiri relatif terhadap tengah gerbong. Contoh: -8.0")]
+    [SerializeField] private float manualMinX = -8f;
+
+    [Tooltip("Batas manual X paling kanan relatif terhadap tengah gerbong. Contoh: 8.0")]
+    [SerializeField] private float manualMaxX = 8f;
+
+    [Tooltip("Otomatis hitung batas kiri & kanan pemain berdasarkan gambar background (hanya jika useCustomPlayerLimits dimatikan)")]
+    [SerializeField] private bool autoCalculateLimitsFromBackground = false;
+
     [Tooltip("Margin jarak dari ujung gambar background agar pemain tidak menembus dinding luar")]
     [SerializeField] private float edgeMargin = 1.0f;
-
-    [Tooltip("Batas manual X paling kiri (hanya dipakai jika tidak ada backgroundSprite)")]
-    [SerializeField] private float manualMinX = -8f;
-    [Tooltip("Batas manual X paling kanan (hanya dipakai jika tidak ada backgroundSprite)")]
-    [SerializeField] private float manualMaxX = 8f;
 
     [Header("Batas Gerak Kamera di Gerbong Ini")]
     [Tooltip("Gunakan batas kamera khusus (cameraMinX & cameraMaxX) untuk gerbong ini")]
@@ -54,6 +59,9 @@ public class TrainCarriage : MonoBehaviour
     }
     public Transform LeftDoorSpawn => leftDoorSpawn;
     public Transform RightDoorSpawn => rightDoorSpawn;
+    public bool UseCustomPlayerLimits { get => useCustomPlayerLimits; set => useCustomPlayerLimits = value; }
+    public float ManualMinX { get => manualMinX; set => manualMinX = value; }
+    public float ManualMaxX { get => manualMaxX; set => manualMaxX = value; }
     public bool UseCustomCameraLimits => useCustomCameraLimits;
     public float CameraMinX => cameraMinX;
     public float CameraMaxX => cameraMaxX;
@@ -72,7 +80,14 @@ public class TrainCarriage : MonoBehaviour
     public void GetPlayerLimits(out float minX, out float maxX)
     {
         SpriteRenderer bg = BackgroundSprite;
-        if (autoCalculateLimitsFromBackground && bg != null)
+        float centerX = (bg != null) ? bg.bounds.center.x : transform.position.x;
+
+        if (useCustomPlayerLimits || !autoCalculateLimitsFromBackground)
+        {
+            minX = centerX + manualMinX;
+            maxX = centerX + manualMaxX;
+        }
+        else if (bg != null)
         {
             Bounds b = bg.bounds;
             minX = b.min.x + edgeMargin;
@@ -80,9 +95,15 @@ public class TrainCarriage : MonoBehaviour
         }
         else
         {
-            // Jika manual, offset relatif terhadap posisi root gerbong agar otomatis mengikuti jika gerbong digeser
-            minX = transform.position.x + manualMinX;
-            maxX = transform.position.x + manualMaxX;
+            minX = centerX + manualMinX;
+            maxX = centerX + manualMaxX;
+        }
+
+        if (minX > maxX)
+        {
+            float temp = minX;
+            minX = maxX;
+            maxX = temp;
         }
     }
 

@@ -187,8 +187,14 @@ public class SuitcaseLockUI : MonoBehaviour
 
         if (statusText != null)
         {
-            statusText.text = "Putar 3 roda silinder untuk memasukkan kode rahasia (Klik Panah Emas / Scroll Mouse)";
+            statusText.text = "Putar 3 roda angka. Coba cari petunjuk angka di sekitar gerbong penumpang!";
             statusText.color = new Color(0.95f, 0.92f, 0.85f, 1f);
+        }
+
+        // Pastikan tombol Buka selalu bisa diklik saat UI gembok dibuka
+        if (btnUnlock != null)
+        {
+            btnUnlock.interactable = true;
         }
 
         IsOpen = true;
@@ -214,6 +220,29 @@ public class SuitcaseLockUI : MonoBehaviour
         if (player != null && !ItemPopupUI.IsOpen)
         {
             player.IsMovementLocked = false;
+        }
+    }
+
+    /// <summary>
+    /// Mengembalikan UI Gembok ke kondisi awal saat loop waktu di-reset
+    /// </summary>
+    public void ResetLockState()
+    {
+        CloseLockUI();
+
+        if (btnUnlock != null)
+        {
+            btnUnlock.interactable = true;
+        }
+
+        if (tumbler1 != null) tumbler1.SetValue(0);
+        if (tumbler2 != null) tumbler2.SetValue(0);
+        if (tumbler3 != null) tumbler3.SetValue(0);
+
+        if (statusText != null)
+        {
+            statusText.text = "Putar 3 roda silinder untuk memasukkan kode rahasia (Klik Panah Emas / Scroll Mouse)";
+            statusText.color = new Color(0.95f, 0.92f, 0.85f, 1f);
         }
     }
 
@@ -255,7 +284,7 @@ public class SuitcaseLockUI : MonoBehaviour
             // WRONG CODE
             if (statusText != null)
             {
-                statusText.text = "Kombinasi Salah! Roda gembok terkunci erat.";
+                statusText.text = "Kombinasi Salah! Coba cari petunjuk angka di sekitar gerbong penumpang.";
                 statusText.color = new Color(1f, 0.35f, 0.35f, 1f); // Merah peringatan
             }
         }

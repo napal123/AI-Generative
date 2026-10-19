@@ -49,6 +49,9 @@ public class InteractableItem : MonoBehaviour
     [Tooltip("Pemain harus menekan tombol untuk interaksi (jika uncheck, otomatis terbuka saat disentuh)")]
     [SerializeField] private bool requireButtonPress = true;
 
+    [Tooltip("Jika dicentang, salinan informasi/petunjuk barang ini akan otomatis masuk ke tas inventaris")]
+    [SerializeField] private bool addToInventoryOnInspect = false;
+
     [Header("Petunjuk Tombol Melayang")]
     [Tooltip("Teks melayang di atas barang saat pemain mendekat")]
     [SerializeField] private string promptText = "[E] Periksa";
@@ -176,10 +179,28 @@ public class InteractableItem : MonoBehaviour
             }
 
             // Sembunyikan atau hilangkan objek ini dari dunia game
+            if (NPC2Manager.Instance != null)
+            {
+                NPC2Manager.Instance.CollectNewspaperClue();
+            }
+            if (GameProgressionManager.Instance != null)
+            {
+                GameProgressionManager.Instance.SetNPC1NoteRead(true);
+            }
+
             gameObject.SetActive(false);
         }
         else
         {
+            if (addToInventoryOnInspect)
+            {
+                InventoryUI inventory = InventoryUI.Instance ?? FindObjectOfType<InventoryUI>(true);
+                if (inventory != null)
+                {
+                    inventory.AddItem(itemName, itemDescription, icon);
+                }
+            }
+
             // Jika hanya inspeksi dan pemain masih di dekat barang, aktifkan kembali prompt
             if (isPlayerNearby && interactionPrompt != null)
             {

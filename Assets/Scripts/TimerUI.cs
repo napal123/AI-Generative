@@ -40,11 +40,11 @@ public class TimerUI : MonoBehaviour
     [SerializeField] private int endMinute = 0;
 
     [Header("Pengaturan Rasio Kecepatan Waktu")]
-    [Tooltip("Berapa DETIK di dunia nyata untuk 1 MENIT in-game.\nContoh:\n- 5 = 1 menit game berjalan selama 5 detik nyata (Default: 1 jam in-game = 5 menit nyata)\n- 10 = 1 menit game berjalan selama 10 detik nyata (1 jam in-game = 10 menit nyata)\n- 60 = 1 menit game berjalan selama 60 detik / 1 menit nyata (1:1 realtime)")]
-    [SerializeField] private float realSecondsPerGameMinute = 5f;
+    [Tooltip("Berapa DETIK di dunia nyata untuk 1 MENIT in-game.\nContoh:\n- 8 = 1 menit game berjalan selama 8 detik nyata (Default Seimbang: 1 jam in-game = 8 menit nyata)\n- 10 = 1 menit game berjalan selama 10 detik nyata (1 jam in-game = 10 menit nyata)\n- 60 = 1 menit game berjalan selama 60 detik / 1 menit nyata (1:1 realtime)")]
+    [SerializeField] private float realSecondsPerGameMinute = 8f;
 
     [Tooltip("Berapa menit waktu nyata yang dibutuhkan dari jam awal ke jam akhir (otomatis sinkron dengan realSecondsPerGameMinute di atas)")]
-    [SerializeField] private float realDurationMinutes = 5f;
+    [SerializeField] private float realDurationMinutes = 8f;
 
     [Header("Format Tampilan")]
     [Tooltip("Teks awalan sebelum jam (kosongkan jika hanya ingin angka jam saja)")]
@@ -146,6 +146,8 @@ public class TimerUI : MonoBehaviour
         UpdateDisplay();
     }
 
+    private bool hasTriggeredTimeOut = false;
+
     private void Update()
     {
         if (!isRunning) return;
@@ -158,6 +160,7 @@ public class TimerUI : MonoBehaviour
             isRunning = false;
             UpdateDisplay();
             OnTimerFinished?.Invoke();
+            TriggerTimeOutReset();
             return;
         }
 
@@ -218,7 +221,48 @@ public class TimerUI : MonoBehaviour
     {
         elapsedRealTime = 0f;
         isRunning = false;
+        hasTriggeredTimeOut = false;
         UpdateDisplay();
+    }
+
+    /// <summary>
+    /// Dipanggil otomatis saat jam mencapai 12:00 (waktu habis) untuk me-reset total loop waktu.
+    /// </summary>
+    public void TriggerTimeOutReset()
+    {
+        if (hasTriggeredTimeOut) return;
+        hasTriggeredTimeOut = true;
+
+        Debug.LogWarning("[TimerUI] PUKUL 12:00 TIBA! Waktu habis, memicu reset loop total ke 11:00.");
+
+        string timeoutReason = "WAKTU HABIS! PUKUL 12:00 TIBA — LOOP WAKTU TER-RESET KE 11:00";
+
+        if (NPC2Manager.Instance != null)
+        {
+            NPC2Manager.Instance.TriggerFail(timeoutReason);
+        }
+        else if (GameProgressionManager.Instance != null)
+        {
+            GameProgressionManager.Instance.HandleLoopReset(timeoutReason);
+        }
+    }
+
+    [ContextMenu("⏱️ Fast-Forward ke Jam 11:59:50")]
+    public void FastForwardNear12()
+    {
+        elapsedRealTime = Mathf.Max(0f, totalRealSeconds - 5f);
+        UpdateDisplay();
+        Debug.Log("[TimerUI] Fast forward ke 5 detik sebelum pukul 12:00.");
+    }
+
+    [ContextMenu("🚨 Trigger Waktu Habis (Pukul 12:00) Sekarang")]
+    public void ForceTriggerTimeOutNow()
+    {
+        elapsedRealTime = totalRealSeconds;
+        isRunning = false;
+        UpdateDisplay();
+        OnTimerFinished?.Invoke();
+        TriggerTimeOutReset();
     }
 
     /// <summary>

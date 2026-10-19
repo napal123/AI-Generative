@@ -123,6 +123,15 @@ public class ItemPopupUI : MonoBehaviour
     #region Static Modular API
 
     /// <summary>
+    /// Panggil pop-up informasi singkat hanya dengan pesan:
+    /// ItemPopupUI.Show("Pesan informasi...");
+    /// </summary>
+    public static void Show(string message)
+    {
+        Show("Informasi", message);
+    }
+
+    /// <summary>
     /// Panggil pop-up barang dari script mana pun secara modular hanya dengan 1 baris kode:
     /// ItemPopupUI.Show("Nama Barang", "Deskripsi...", iconSprite);
     /// </summary>

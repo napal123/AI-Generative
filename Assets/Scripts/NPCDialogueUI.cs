@@ -135,6 +135,11 @@ public class NPCDialogueUI : MonoBehaviour
             skipButton.onClick.AddListener(SkipAllDialogue);
         }
 
+        if (nextIndicatorTMP != null)
+        {
+            nextIndicatorTMP.text = ">";
+        }
+
         if (dialogueRoot != null)
         {
             dialogueRoot.SetActive(false);
@@ -313,6 +318,13 @@ public class NPCDialogueUI : MonoBehaviour
             foreach (char letter in sentence.ToCharArray())
             {
                 dialogueTextTMP.text += letter;
+
+                // Putar efek suara ketikan mesin tik taktil (abaikan spasi)
+                if (!char.IsWhiteSpace(letter))
+                {
+                    AudioManager.Instance?.PlayTypingSFX();
+                }
+
                 yield return new WaitForSeconds(typingSpeed);
             }
         }
@@ -641,8 +653,8 @@ public class NPCDialogueUI : MonoBehaviour
         indRT.sizeDelta = new Vector2(30f, 30f);
 
         TextMeshProUGUI indTMP = indicatorObj.AddComponent<TextMeshProUGUI>();
-        indTMP.text = "▼";
-        indTMP.fontSize = 20;
+        indTMP.text = ">>";
+        indTMP.fontSize = 18;
         indTMP.alignment = TextAlignmentOptions.Center;
         indTMP.color = new Color(0.85f, 0.55f, 0.22f, 1f); // Emas/oranye hangat
 

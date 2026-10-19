@@ -19,17 +19,17 @@ public class SuitcaseObject : MonoBehaviour
     [SerializeField] private Sprite openSprite;
     [SerializeField] private SpriteRenderer spriteRenderer;
 
-    [Header("Barang Petunjuk 2 (Item_Clue2 dari Koper)")]
+    [Header("Barang Petunjuk 2 (Item_Clue2 dari Koper: Kunci Masinis)")]
     [Tooltip("Nama petunjuk yang akan masuk ke inventaris")]
-    [SerializeField] private string clueName = "Petunjuk 2: Tiket & Catatan Rahasia";
+    [SerializeField] private string clueName = "Kunci Masinis & Catatan Rahasia";
 
     [TextArea(3, 6)]
     [Tooltip("Deskripsi petunjuk")]
     [SerializeField] private string clueDescription = 
-        "Tiket kereta atas nama penumpang misterius dan secarik catatan rahasia yang ditemukan di dalam koper.\n\n" +
-        "⚠️ PENTING: Jangan lupa TUTUP kembali koper ini sebelum pukul 11:28 agar tidak dicurigai!";
+        "Kunci kuningan antik berukir 'CAB-3' untuk membuka Ruang Kendali Masinis di ujung depan kereta, beserta secarik catatan rahasia.\n\n" +
+        "⚠️ PENTING: Jangan lupa TUTUP kembali koper ini sebelum pukul 11:27 agar tidak dicurigai!";
 
-    [Tooltip("Gambar/Ikon petunjuk (opsional, misal image 20)")]
+    [Tooltip("Gambar/Ikon petunjuk (default: Assets/Aset/Key.png)")]
     [SerializeField] private Sprite clueIcon;
 
     [Header("Referensi Pop-up UI (Opsional)")]
@@ -59,6 +59,7 @@ public class SuitcaseObject : MonoBehaviour
 
         // Buat visual placeholder koper jika belum ada sprite
         EnsureSuitcaseVisual();
+        EnsureClueIcon();
     }
 
     private void Start()
@@ -69,6 +70,7 @@ public class SuitcaseObject : MonoBehaviour
             NPC2Manager.Instance.OnSuitcaseUnlockedEvent += HandleSuitcaseUnlocked;
             NPC2Manager.Instance.OnSuitcaseBecameUnattended += UpdatePromptText;
             NPC2Manager.Instance.OnSuitcaseOwnerReturned += UpdatePromptText;
+            NPC2Manager.Instance.OnLoopResetTriggered += HandleLoopReset;
         }
 
         UpdateVisualState();
@@ -81,6 +83,7 @@ public class SuitcaseObject : MonoBehaviour
             NPC2Manager.Instance.OnSuitcaseUnlockedEvent -= HandleSuitcaseUnlocked;
             NPC2Manager.Instance.OnSuitcaseBecameUnattended -= UpdatePromptText;
             NPC2Manager.Instance.OnSuitcaseOwnerReturned -= UpdatePromptText;
+            NPC2Manager.Instance.OnLoopResetTriggered -= HandleLoopReset;
         }
     }
 
@@ -156,8 +159,15 @@ public class SuitcaseObject : MonoBehaviour
         }
         else if (mgr.isSuitcaseUnattended && !mgr.isSuitcaseUnlocked)
         {
-            // 11:20 - 11:28: Tanpa pengawasan -> Buka Gembok
-            promptTMP.text = "[E] Buka Gembok Koper";
+            // 11:20 - 11:28: Tanpa pengawasan
+            if (!mgr.hasNewspaperClue)
+            {
+                promptTMP.text = "[E] Koper Terkunci Rapat";
+            }
+            else
+            {
+                promptTMP.text = "[E] Buka Gembok Koper";
+            }
         }
         else if (mgr.isSuitcaseUnlocked && !mgr.hasClue1)
         {
@@ -210,6 +220,16 @@ public class SuitcaseObject : MonoBehaviour
         // KASUS 3: Koper tanpa pengawasan (11:20 - 11:28) dan gembok masih terkunci
         if (mgr != null && mgr.isSuitcaseUnattended && !mgr.isSuitcaseUnlocked)
         {
+            // SYARAT BERURUTAN: Pemain harus mengambil koran dari NPC 1 terlebih dahulu!
+            if (!mgr.hasNewspaperClue)
+            {
+                ShowInfoPopup("Koper Terkunci Rapat!", 
+                    "Koper ini terkunci dengan mekanisme gembok 3-digit yang rumit.\n\n" +
+                    "Kamu belum memiliki petunjuk mengenai apa yang sedang terjadi di kereta ini. " +
+                    "Cobalah cari petunjuk terlebih dahulu di gerbong awal (ambil Koran yang ditinggalkan Pelayan Kereta di Gerbong 1)!");
+                return;
+            }
+
             OpenLockPuzzle();
             return;
         }
@@ -231,7 +251,8 @@ public class SuitcaseObject : MonoBehaviour
         // KASUS 6: Koper sudah tertutup rapi
         if (mgr != null && mgr.isSuitcaseClosed)
         {
-            ShowInfoPopup("Koper Tertutup Rapi", "Koper sudah ditutup kembali. Sekarang aman dan tidak akan dicurigai saat jam 11:28.");
+            string returnTimeStr = $"{mgr.ToiletReturnHour:00}:{mgr.ToiletReturnMinute:00}";
+            ShowInfoPopup("Koper Tertutup Rapi", $"Koper sudah ditutup kembali. Sekarang aman dan tidak akan dicurigai saat jam {returnTimeStr}.");
         }
     }
 
@@ -261,13 +282,20 @@ public class SuitcaseObject : MonoBehaviour
     }
 
     /// <summary>
-    /// Mengambil Petunjuk 1 dan menyimpannya ke Inventaris
+    /// Mengambil Kunci Masinis & Catatan Rahasia dan menyimpannya ke Inventaris
     /// </summary>
     public void CollectClue()
     {
+        EnsureClueIcon();
+
         if (NPC2Manager.Instance != null)
         {
             NPC2Manager.Instance.CollectClue1();
+        }
+
+        if (GameProgressionManager.Instance != null)
+        {
+            GameProgressionManager.Instance.SetEngineKeyCollected(true);
         }
 
         // Masukkan ke inventaris pemain (Tas di pojok kiri bawah)
@@ -296,15 +324,42 @@ public class SuitcaseObject : MonoBehaviour
         UpdateVisualState();
         UpdatePromptText();
 
+        string returnTimeStr = NPC2Manager.Instance != null 
+            ? $"{NPC2Manager.Instance.ToiletReturnHour:00}:{NPC2Manager.Instance.ToiletReturnMinute:00}" 
+            : "11:27";
+
         ItemPopupUI.Show("Koper Berhasil Ditutup", 
             "KLIK! Koper berhasil ditutup kembali dengan rapi.\n\n" +
-            "Kini Ibu-ibu penumpang tidak akan mencurigai kopernya saat kembali pada pukul 11:28.");
+            $"Kini Ibu-ibu penumpang tidak akan mencurigai kopernya saat kembali pada pukul {returnTimeStr}.");
     }
 
     private void HandleSuitcaseUnlocked()
     {
         UpdateVisualState();
         UpdatePromptText();
+    }
+
+    /// <summary>
+    /// Mengembalikan status koper ke kondisi awal (terkunci rapat) saat loop reset
+    /// </summary>
+    public void ResetSuitcaseState()
+    {
+        SuitcaseLockUI.Instance?.CloseLockUI();
+        isPlayerNearby = false;
+        if (interactionPrompt != null) interactionPrompt.SetActive(false);
+
+        if (spriteRenderer != null && closedSprite != null)
+        {
+            spriteRenderer.sprite = closedSprite;
+        }
+
+        UpdateVisualState();
+        UpdatePromptText();
+    }
+
+    private void HandleLoopReset(string reason)
+    {
+        ResetSuitcaseState();
     }
 
     private void UpdateVisualState()
@@ -353,6 +408,16 @@ public class SuitcaseObject : MonoBehaviour
             spriteRenderer.sprite = closedSprite;
             spriteRenderer.sortingOrder = 4;
         }
+    }
+
+    private void EnsureClueIcon()
+    {
+#if UNITY_EDITOR
+        if (clueIcon == null)
+        {
+            clueIcon = UnityEditor.AssetDatabase.LoadAssetAtPath<Sprite>("Assets/Aset/Key.png");
+        }
+#endif
     }
 
     private void ShowInfoPopup(string title, string desc)

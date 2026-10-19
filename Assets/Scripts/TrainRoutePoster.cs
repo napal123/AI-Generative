@@ -159,7 +159,15 @@ public class TrainRoutePoster : MonoBehaviour
             if (sr != null) iconToShow = sr.sprite;
         }
 
+        // 1. Tampilkan pop-up dialog petunjuk secara modular
         ItemPopupUI.Show(posterTitle, posterContent, iconToShow);
+
+        // 2. Masukkan catatan/kode rute ke dalam inventaris pemain
+        InventoryUI inv = InventoryUI.Instance ?? FindObjectOfType<InventoryUI>(true);
+        if (inv != null)
+        {
+            inv.AddItem(posterTitle, posterContent, iconToShow);
+        }
     }
 
     private bool IsPlayer(Collider2D col)

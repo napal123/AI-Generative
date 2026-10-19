@@ -42,6 +42,7 @@ public class NPC2Character : MonoBehaviour
     [SerializeField] private int orderInLayer = 5;
 
     [Header("Visual & Sprite NPC 2 (Di Dunia Game)")]
+    [SerializeField] private Animator animator;
     [Tooltip("Sprite NPC 2 duduk normal (Mask group (4).png)")]
     [SerializeField] private Sprite sittingSprite;
     [Tooltip("Sprite NPC 2 alternatif (Mask group (5).png)")]
@@ -75,11 +76,11 @@ public class NPC2Character : MonoBehaviour
     };
 
     [TextArea(2, 4)]
-    [Tooltip("Dialog saat mendekati waktu ke toilet (11:15 - 11:20)")]
+    [Tooltip("Dialog saat mendekati waktu ke toilet (5 menit sebelum ke toilet)")]
     [SerializeField] private string[] stomachAcheDialogue = new string[]
     {
         "Aduh Mas... dari tadi perut saya melilit sekali gara-gara makan sambal di stasiun sebelumnya.",
-        "Kayaknya sebentar lagi saya harus izin ke toilet belakang sebentar nih..."
+        "Kayaknya sekitar jam 11:15 nanti saya harus izin ke toilet belakang sebentar nih..."
     };
 
     [TextArea(2, 4)]
@@ -105,6 +106,37 @@ public class NPC2Character : MonoBehaviour
         "Kereta ini nyaman sekali ya, Mas. Perjalanan masih panjang, nikmati saja pemandangan di luar jendela."
     };
 
+    [Header("Batas Kesabaran Bertanya (Maks 3 Kali)")]
+    [Tooltip("Maksimal berapa kali pemain boleh bertanya sebelum NPC 2 curiga dan marah")]
+    [SerializeField] private int maxTalkAttempts = 3;
+
+    [TextArea(2, 4)]
+    [Tooltip("Dialog peringatan saat pemain bertanya ke-3 kalinya (Peringatan sebelum lapor)")]
+    [SerializeField] private string[] warningDialogue = new string[]
+    {
+        "Mas... dari tadi kok bolak-balik nanya saya terus ya?",
+        "Tolong jangan ganggu saya terus Mas, saya sedang fokus menjaga koper saya.",
+        "Kalau Mas nanya sekali lagi tanpa alasan jelas, saya laporkan ke Kondektur ya!"
+    };
+
+    [TextArea(2, 4)]
+    [Tooltip("Dialog kemarahan saat pemain bertanya lebih dari 3 kali -> Berteriak & Lapor Kondektur")]
+    [SerializeField] private string[] angryDialogue = new string[]
+    {
+        "Mas ini benar-benar mencurigakan sekali!!",
+        "Pasti Mas berniat jahat mau mencuri koper saya kan?!",
+        "KONDEKTUR!! TOLONG ADA ORANG MENCURIGAKAN MAU MENCOPET DI GERBONG 2!!"
+    };
+
+    [TextArea(2, 4)]
+    [Tooltip("Dialog saat pemain tertangkap basah sedang membuka koper saat NPC 2 kembali dari toilet")]
+    [SerializeField] private string[] caughtOpeningDialogue = new string[]
+    {
+        "PENCURIII!! KAMU SEDANG MEMBUKA KOPER SAYA!!",
+        "TANGKAP DIA!! DIA MAU MEMBOBOL KOPER SAYA!!",
+        "KONDEKTUR!! TOLONG TANGKAP PENCURI INI SEKARANG JUGA!!"
+    };
+
     [Header("Interaksi Dialog Pemain")]
     [SerializeField] private KeyCode talkKey = KeyCode.E;
     [SerializeField] private GameObject interactionPrompt;
@@ -115,9 +147,16 @@ public class NPC2Character : MonoBehaviour
     private bool hasTriggeredToiletRoutine = false;
     private bool hasTriggeredReturnRoutine = false;
     private Coroutine movementCoroutine;
+    private int talkCount = 0;
+    private bool hasSpokenSafeReturn = false;
 
     private void Awake()
     {
+        if (animator == null)
+        {
+            animator = GetComponent<Animator>();
+        }
+
         spriteRenderer = GetComponent<SpriteRenderer>();
         if (spriteRenderer != null)
         {
@@ -131,6 +170,12 @@ public class NPC2Character : MonoBehaviour
         {
             if (promptTMP == null) promptTMP = interactionPrompt.GetComponentInChildren<TextMeshPro>();
             interactionPrompt.SetActive(false);
+        }
+
+        // Sinkronisasi teks dialog sakit perut jika masih memakai teks lama
+        if (stomachAcheDialogue != null && stomachAcheDialogue.Length > 1 && stomachAcheDialogue[1].Contains("sebentar lagi saya harus izin"))
+        {
+            stomachAcheDialogue[1] = "Kayaknya sekitar jam 11:15 nanti saya harus izin ke toilet belakang sebentar nih...";
         }
 
         // Muat sprite visual Ibu-ibu jika belum diset
@@ -213,7 +258,11 @@ public class NPC2Character : MonoBehaviour
     private void CheckScheduleRoutines()
     {
         NPC2Manager mgr = NPC2Manager.Instance;
-        if (mgr == null || mgr.isNPC2Solved) return;
+        if (mgr == null) return;
+        if (mgr.IsResettingLoop) return;
+
+        // Jika sudah selesai puzzle dan sudah duduk tenang di kursinya, tidak perlu cek jadwal lagi
+        if (currentState == NPC2State.SolvedSitting) return;
 
         float time = mgr.currentTime;
         float startTime = mgr.UnattendedStartTime;
@@ -244,7 +293,9 @@ public class NPC2Character : MonoBehaviour
         currentState = NPC2State.WalkingToToilet;
         if (interactionPrompt != null) interactionPrompt.SetActive(false);
 
-        Debug.Log("[NPC2Character] Pukul 11:20: NPC 2 bergegas pergi ke toilet...");
+        NPC2Manager mgr = NPC2Manager.Instance;
+        string leaveTimeStr = mgr != null ? $"{mgr.ToiletLeaveHour:00}:{mgr.ToiletLeaveMinute:00}" : "11:15";
+        Debug.Log($"[NPC2Character] Pukul {leaveTimeStr}: NPC 2 bergegas pergi ke toilet...");
 
         // Efek visual berdiri
         SetVisualStanding();
@@ -253,6 +304,7 @@ public class NPC2Character : MonoBehaviour
         // Berjalan menuju pintu toilet
         Vector3 targetToilet = GetToiletPosition();
         FaceDirection(targetToilet.x - transform.position.x);
+        SetVisualWalking();
 
         while (Vector2.Distance(transform.position, targetToilet) > 0.08f)
         {
@@ -262,6 +314,7 @@ public class NPC2Character : MonoBehaviour
 
         transform.position = targetToilet;
         currentState = NPC2State.InToilet;
+        SetVisualStanding();
 
         // Sembunyikan karakter saat masuk ke dalam toilet
         if (spriteRenderer != null) spriteRenderer.enabled = false;
@@ -272,7 +325,7 @@ public class NPC2Character : MonoBehaviour
     }
 
     /// <summary>
-    /// Rutinitas 11:28: NPC 2 keluar dari toilet, berjalan kembali ke meja, dan memeriksa koper
+    /// Rutinitas saat NPC 2 keluar dari toilet, berjalan kembali ke meja, dan memeriksa koper
     /// </summary>
     private IEnumerator ReturnFromToiletRoutine()
     {
@@ -281,15 +334,17 @@ public class NPC2Character : MonoBehaviour
         // Munculkan kembali karakter di depan toilet
         transform.position = GetToiletPosition();
         if (spriteRenderer != null) spriteRenderer.enabled = true;
-        SetVisualStanding();
         Collider2D col = GetComponent<Collider2D>();
         if (col != null) col.enabled = true;
 
-        Debug.Log("[NPC2Character] Pukul 11:28: NPC 2 keluar dari toilet dan berjalan kembali ke meja...");
+        NPC2Manager mgr = NPC2Manager.Instance;
+        string returnTimeStr = mgr != null ? $"{mgr.ToiletReturnHour:00}:{mgr.ToiletReturnMinute:00}" : "11:27";
+        Debug.Log($"[NPC2Character] Pukul {returnTimeStr}: NPC 2 keluar dari toilet dan berjalan kembali ke meja...");
 
         // Berjalan kembali menuju kursi meja
         Vector3 targetSeat = GetSeatPosition();
         FaceDirection(targetSeat.x - transform.position.x);
+        SetVisualWalking();
 
         while (Vector2.Distance(transform.position, targetSeat) > 0.08f)
         {
@@ -302,6 +357,7 @@ public class NPC2Character : MonoBehaviour
 
         // Hadap ke arah koper untuk memeriksa
         SetFacing(false); // Hadap kiri ke arah koper/meja
+        SetVisualStanding();
         yield return new WaitForSeconds(0.8f);
 
         // EVALUASI KONDISI KOPER
@@ -319,27 +375,38 @@ public class NPC2Character : MonoBehaviour
         bool isUnlocked = mgr.isSuitcaseUnlocked;
         bool isClosed = mgr.isSuitcaseClosed;
         bool hasClue = mgr.hasClue1;
+        bool isLockUIOpen = SuitcaseLockUI.IsOpen;
 
-        // KASUS GAGAL: Koper pernah dibuka dan lupa ditutup kembali!
-        if (isUnlocked && !isClosed)
+        // KASUS GAGAL: Tertangkap basah sedang membuka koper atau koper ditinggalkan terbuka!
+        if (isLockUIOpen || (isUnlocked && !isClosed))
         {
-            Debug.LogWarning("[NPC2Character] NPC 2 melihat kopernya terbuka! Berteriak memanggil Kondektur!");
+            // Tutup UI gembok jika sedang terbuka di layar pemain
+            SuitcaseLockUI.Instance?.CloseLockUI();
+
+            Debug.LogWarning("[NPC2Character] NPC 2 melihat koper terbuka / pemain membuka koper! Berteriak memanggil Kondektur!");
             Sprite portrait = panicStolenPortrait ?? altSittingSprite ?? dialoguePortrait ?? sittingSprite;
-            NPCDialogueUI.Show(characterName, panicStolenDialogue, portrait, null, () =>
+
+            string[] linesToUse = isLockUIOpen ? caughtOpeningDialogue : panicStolenDialogue;
+
+            NPCDialogueUI.Show(characterName, linesToUse, portrait, null, () =>
             {
-                mgr.TriggerFail("Koper dibiarkan terbuka saat NPC 2 kembali dari toilet!");
+                mgr.TriggerFail("Tertangkap basah membuka koper saat NPC 2 kembali dari toilet!");
             });
         }
         // KASUS BERHASIL: Petunjuk sudah diambil DAN koper ditutup rapi
         else if (hasClue && isClosed)
         {
-            Debug.Log("[NPC2Character] NPC 2 melihat kopernya tertutup aman. Tidak curiga!");
+            Debug.Log("[NPC2Character] NPC 2 melihat kopernya tertutup aman. Duduk tenang tanpa memunculkan dialog otomatis.");
             currentState = NPC2State.SolvedSitting;
             SetVisualSitting();
             mgr.TriggerSuccess();
 
-            Sprite portrait = dialoguePortrait ?? sittingSprite;
-            NPCDialogueUI.Show(characterName, safeReturnDialogue, portrait);
+            // Dialog TIDAK otomatis muncul. Pemain dapat menekan [E] untuk bicara secara manual.
+            if (isPlayerNearby && interactionPrompt != null)
+            {
+                UpdatePrompt();
+                interactionPrompt.SetActive(true);
+            }
         }
         // KASUS NETRAL: Belum sempat dibuka atau pemain kehabisan waktu
         else
@@ -347,6 +414,12 @@ public class NPC2Character : MonoBehaviour
             Debug.Log("[NPC2Character] Waktu habis, koper masih terkunci. NPC 2 kembali duduk menjaga koper.");
             currentState = NPC2State.SittingGuarding;
             SetVisualSitting();
+
+            if (isPlayerNearby && interactionPrompt != null)
+            {
+                UpdatePrompt();
+                interactionPrompt.SetActive(true);
+            }
         }
     }
 
@@ -359,20 +432,54 @@ public class NPC2Character : MonoBehaviour
         float time = mgr != null ? mgr.currentTime : 1100f;
         float leaveTime = mgr != null ? mgr.UnattendedStartTime : 1120f;
 
+        // 1. Jika puzzle sudah selesai, dia ramah dan tenang
         if (currentState == NPC2State.SolvedSitting || (mgr != null && mgr.isNPC2Solved))
         {
             Sprite portrait = dialoguePortrait ?? sittingSprite;
-            NPCDialogueUI.Show(characterName, solvedDialogue, portrait);
+            if (!hasSpokenSafeReturn && safeReturnDialogue != null && safeReturnDialogue.Length > 0)
+            {
+                hasSpokenSafeReturn = true;
+                NPCDialogueUI.Show(characterName, safeReturnDialogue, portrait);
+            }
+            else
+            {
+                NPCDialogueUI.Show(characterName, solvedDialogue, portrait);
+            }
+            return;
         }
-        else if (time >= (leaveTime - 5f) && time < leaveTime)
+
+        // 2. Tambah hitungan berapa kali pemain bertanya
+        talkCount++;
+        Debug.Log($"[NPC2Character] Pemain berbicara ke NPC 2 (Pertanyaan ke-{talkCount}x)");
+
+        // 3. JIKA DITANYA LEBIH DARI 3 KALI (> 3x): MARAH & LAPOR KONDEKTUR (GAME OVER / RESET)
+        if (talkCount > maxTalkAttempts)
         {
-            // Mendekati jam ke toilet: Petunjuk verbal bahwa dia akan ke toilet!
+            Sprite portrait = panicStolenPortrait ?? altSittingSprite ?? dialoguePortrait ?? sittingSprite;
+            NPCDialogueUI.Show(characterName, angryDialogue, portrait, null, () =>
+            {
+                mgr?.TriggerFail("Ibu-ibu curiga dan berteriak memanggil Kondektur karena Anda terlalu sering bertanya!");
+            });
+            return;
+        }
+
+        // 4. JIKA PERTANYAAN KE-3: Beri peringatan tegas sebelum marah
+        if (talkCount == maxTalkAttempts)
+        {
+            Sprite portrait = altSittingSprite ?? panicStolenPortrait ?? dialoguePortrait ?? sittingSprite;
+            NPCDialogueUI.Show(characterName, warningDialogue, portrait);
+            return;
+        }
+
+        // 5. JIKA JAM 11:15 - 11:20: Fase Sakit Perut Menjelang ke Toilet
+        if (time >= (leaveTime - 5f) && time < leaveTime)
+        {
             Sprite portrait = stomachAchePortrait ?? altSittingSprite ?? dialoguePortrait ?? sittingSprite;
             NPCDialogueUI.Show(characterName, stomachAcheDialogue, portrait);
         }
         else
         {
-            // Jam normal: Penjagaan koper ketat (tampilkan awan pikiran gambar koper jika ada)
+            // JAM NORMAL (11:00 - 11:15): Penjagaan koper biasa
             Sprite thought = thoughtBubbleIcon;
 #if UNITY_EDITOR
             if (thought == null)
@@ -388,19 +495,31 @@ public class NPC2Character : MonoBehaviour
     private void HandleLoopReset(string reason)
     {
         StopAllCoroutines();
+        movementCoroutine = null;
+        talkCount = 0; // Reset counter pertanyaan agar pemain mendapat 3 kesempatan lagi di loop baru
         hasTriggeredToiletRoutine = false;
         hasTriggeredReturnRoutine = false;
+        hasSpokenSafeReturn = false;
         ResetToSittingPosition();
     }
 
     private void HandlePuzzleSolved()
     {
-        currentState = NPC2State.SolvedSitting;
-        SetVisualSitting();
+        if (currentState == NPC2State.InspectingSuitcase || currentState == NPC2State.SittingGuarding)
+        {
+            currentState = NPC2State.SolvedSitting;
+            SetVisualSitting();
+        }
     }
 
     public void ResetToSittingPosition()
     {
+        if (movementCoroutine != null)
+        {
+            StopCoroutine(movementCoroutine);
+            movementCoroutine = null;
+        }
+
         transform.position = GetSeatPosition();
         if (spriteRenderer != null) spriteRenderer.enabled = true;
         Collider2D col = GetComponent<Collider2D>();
@@ -425,7 +544,12 @@ public class NPC2Character : MonoBehaviour
 
     private void SetVisualSitting()
     {
-        if (spriteRenderer != null && sittingSprite != null)
+        if (animator != null)
+        {
+            animator.SetInteger("State", 0);
+            animator.SetBool("IsWalking", false);
+        }
+        else if (spriteRenderer != null && sittingSprite != null)
         {
             spriteRenderer.sprite = sittingSprite;
         }
@@ -433,17 +557,37 @@ public class NPC2Character : MonoBehaviour
 
     private void SetVisualStanding()
     {
-        if (spriteRenderer != null)
+        if (animator != null)
+        {
+            animator.SetInteger("State", 1);
+            animator.SetBool("IsWalking", false);
+        }
+        else if (spriteRenderer != null)
         {
             if (standingSprite != null) spriteRenderer.sprite = standingSprite;
             else if (sittingSprite != null) spriteRenderer.sprite = sittingSprite;
         }
     }
 
+    private void SetVisualWalking()
+    {
+        if (animator != null)
+        {
+            animator.SetInteger("State", 2);
+            animator.SetBool("IsWalking", true);
+        }
+        else
+        {
+            SetVisualStanding();
+        }
+    }
+
     public void SetFacing(bool faceRight)
     {
         Vector3 cur = transform.localScale;
-        float targetX = faceRight ? Mathf.Abs(cur.x) : -Mathf.Abs(cur.x);
+        float mag = Mathf.Abs(cur.x);
+        if (mag < 0.01f) mag = 0.85f;
+        float targetX = faceRight ? mag : -mag;
         transform.localScale = new Vector3(targetX, cur.y, cur.z);
     }
 
@@ -465,6 +609,10 @@ public class NPC2Character : MonoBehaviour
         if (altSittingSprite == null)
         {
             altSittingSprite = UnityEditor.AssetDatabase.LoadAssetAtPath<Sprite>("Assets/Aset/Anim/NPC Ibu Ibu/Mask group (5).png");
+        }
+        if (standingSprite == null)
+        {
+            standingSprite = UnityEditor.AssetDatabase.LoadAssetAtPath<Sprite>("Assets/Aset/Anim/NPC Ibu Ibu/NPC2_Berdiri.png");
         }
 #endif
         if (spriteRenderer != null && sittingSprite != null)

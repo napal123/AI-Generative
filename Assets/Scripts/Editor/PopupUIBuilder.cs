@@ -1324,9 +1324,9 @@ public class PopupUIBuilder : Editor
             "Tahap 4 (Karakter NPC 2 Ibu-ibu & Rutinitas Toilet) Berhasil Dikonfigurasi!\n\n" +
             "1. Karakter 'NPC2_IbuKoper' diposisikan di kursi samping meja Gerbong 2.\n" +
             "2. Jadwal Rutinitas Otomatis:\n" +
-            "   - 11:00 - 11:20: Duduk menjaga koper. Bisa diajak bicara [E].\n" +
-            "   - 11:20: Berdiri dan berjalan ke toilet (Koper kosong tanpa pengawasan!).\n" +
-            "   - 11:28: Keluar dari toilet, berjalan kembali ke meja, dan memeriksa koper:\n" +
+            "   - 11:00 - 11:15: Duduk menjaga koper. Bisa diajak bicara [E].\n" +
+            "   - 11:15: Berdiri dan berjalan ke toilet (Koper kosong tanpa pengawasan!).\n" +
+            "   - 11:27: Keluar dari toilet, berjalan kembali ke meja, dan memeriksa koper:\n" +
             "     * Jika koper dibiarkan terbuka -> NPC 2 berteriak, memanggil kondektur, layar fade to black & reset loop!\n" +
             "     * Jika koper ditutup rapi & Petunjuk diambil -> Puzzle WIN & memicu NPC 3 di Gerbong 1!",
             "OK");
@@ -1627,7 +1627,7 @@ public class PopupUIBuilder : Editor
         ItemPopupUI popupPetunjuk2Koper = CreateOrGetPopupPanel(npc2Group, "Popup_Petunjuk2_Koper",
             "Petunjuk 2: Tiket & Catatan Rahasia",
             "Tiket kereta atas nama penumpang misterius dan secarik catatan rahasia yang ditemukan di dalam koper.\n\n" +
-            "⚠️ PENTING: Jangan lupa TUTUP kembali koper ini sebelum pukul 11:28 agar tidak dicurigai!",
+            "⚠️ PENTING: Jangan lupa TUTUP kembali koper ini sebelum pukul 11:27 agar tidak dicurigai!",
             koperSprite, overlayObj);
 
         // Hubungkan ke SuitcaseObject di Scene
@@ -1640,7 +1640,7 @@ public class PopupUIBuilder : Editor
             if (soSuitcase.FindProperty("clueDescription") != null)
                 soSuitcase.FindProperty("clueDescription").stringValue = 
                     "Tiket kereta atas nama penumpang misterius dan secarik catatan rahasia yang ditemukan di dalam koper.\n\n" +
-                    "⚠️ PENTING: Jangan lupa TUTUP kembali koper ini sebelum pukul 11:28 agar tidak dicurigai!";
+                    "⚠️ PENTING: Jangan lupa TUTUP kembali koper ini sebelum pukul 11:27 agar tidak dicurigai!";
             if (koperSprite != null && soSuitcase.FindProperty("clueIcon") != null) 
                 soSuitcase.FindProperty("clueIcon").objectReferenceValue = koperSprite;
             if (soSuitcase.FindProperty("customPopupUI") != null)

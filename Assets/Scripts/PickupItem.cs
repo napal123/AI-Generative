@@ -35,6 +35,10 @@ public class PickupItem : MonoBehaviour
 
     private bool isPlayerNearby = false;
 
+    public string ItemName { get => itemName; set => itemName = value; }
+    public string ItemDescription { get => itemDescription; set => itemDescription = value; }
+    public Sprite ItemIcon { get => itemIcon; set => itemIcon = value; }
+
     public void SetItemInfo(string name, string description, Sprite icon)
     {
         this.itemName = name;
@@ -74,6 +78,8 @@ public class PickupItem : MonoBehaviour
         EnsureIconFromRenderer();
     }
 
+    private TextMeshPro promptTMP;
+
     private void EnsureInteractionPrompt()
     {
         if (interactionPrompt == null)
@@ -103,6 +109,11 @@ public class PickupItem : MonoBehaviour
                 interactionPrompt = promptObj;
             }
         }
+
+        if (interactionPrompt != null)
+        {
+            promptTMP = interactionPrompt.GetComponentInChildren<TextMeshPro>();
+        }
     }
 
     private void EnsureIconFromRenderer()
@@ -117,13 +128,39 @@ public class PickupItem : MonoBehaviour
         }
     }
 
+    private void UpdatePromptText()
+    {
+        if (promptTMP == null && interactionPrompt != null)
+        {
+            promptTMP = interactionPrompt.GetComponentInChildren<TextMeshPro>();
+        }
+
+        if (promptTMP != null)
+        {
+            bool hasExplored = GameProgressionManager.Instance != null && GameProgressionManager.Instance.hasExploredCarriages;
+            promptTMP.text = hasExplored ? "[E] Baca Koran Misterius" : "[E] Periksa Meja";
+        }
+    }
+
     private void Update()
     {
         if (!isPlayerNearby) return;
 
+        // Cegah interaksi jika pop-up dialog lain sedang aktif
+        if (ItemPopupUI.IsOpen || NPCDialogueUI.IsOpen || SuitcaseLockUI.IsOpen) return;
+
         // Ambil barang saat tombol interaksi ditekan
         if (requireButtonPress && Input.GetKeyDown(interactKey))
         {
+            // Jika belum menjelajahi gerbong kereta, minta pemain mengamati situasi terlebih dahulu
+            if (GameProgressionManager.Instance != null && !GameProgressionManager.Instance.hasExploredCarriages)
+            {
+                ItemPopupUI.Show("Koran di Atas Meja", 
+                    "Ada koran harian tertinggal di atas meja kantin.\n\n" +
+                    "Sebaiknya aku mengamati situasi di setiap gerbong dan melihat siapa saja penumpangnya terlebih dahulu sebelum membaca ini.");
+                return;
+            }
+
             CollectItem();
         }
     }
@@ -133,6 +170,7 @@ public class PickupItem : MonoBehaviour
         if (IsPlayer(other))
         {
             isPlayerNearby = true;
+            UpdatePromptText();
 
             if (interactionPrompt != null)
             {
@@ -142,6 +180,10 @@ public class PickupItem : MonoBehaviour
             // Jika tidak butuh tekan tombol, langsung ambil saat disentuh
             if (!requireButtonPress)
             {
+                if (GameProgressionManager.Instance != null && !GameProgressionManager.Instance.hasExploredCarriages)
+                {
+                    return;
+                }
                 CollectItem();
             }
         }
@@ -178,10 +220,20 @@ public class PickupItem : MonoBehaviour
             inventory.AddItem(itemName, itemDescription, iconToShow);
         }
 
-        // 2. Munculkan pop-up dialog info barang secara modular melalui 1 UI terpusat
+        // 2. Beri tahu NPC2Manager & GameProgressionManager bahwa pemain telah membaca pesan NPC 1
+        if (NPC2Manager.Instance != null)
+        {
+            NPC2Manager.Instance.CollectNewspaperClue();
+        }
+        if (GameProgressionManager.Instance != null)
+        {
+            GameProgressionManager.Instance.SetNPC1NoteRead(true);
+        }
+
+        // 3. Munculkan pop-up dialog info barang secara modular melalui 1 UI terpusat
         ItemPopupUI.Show(itemName, itemDescription, iconToShow);
 
-        // 3. Sembunyikan / hilangkan barang dari meja setelah diambil
+        // 4. Sembunyikan / hilangkan barang dari meja setelah diambil
         gameObject.SetActive(false);
     }
 

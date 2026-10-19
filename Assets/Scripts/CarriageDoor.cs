@@ -242,6 +242,12 @@ public class CarriageDoor : MonoBehaviour
             fader.ShowBanner(targetCarriage.CarriageName);
         }
 
+        // Tandai bahwa pemain telah menjelajahi gerbong kereta
+        if (GameProgressionManager.Instance != null)
+        {
+            GameProgressionManager.Instance.SetCarriagesExplored(true);
+        }
+
         // 9. Cooldown pengaman: beri jeda 1.2 detik agar pintu tujuan tidak langsung terpicu otomatis
         nextAllowedTransitionTime = Time.time + 1.2f;
         isTransitioning = false;

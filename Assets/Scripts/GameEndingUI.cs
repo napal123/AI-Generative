@@ -70,6 +70,7 @@ public class GameEndingUI : MonoBehaviour
     [SerializeField] private Button restartButton;
     [SerializeField] private Button replayButton;
     [SerializeField] private Button exploreButton;
+    [SerializeField] private Button mainMenuButton;
 
     // State Internal
     private int currentPanelIndex = 0;
@@ -548,8 +549,16 @@ public class GameEndingUI : MonoBehaviour
     {
         yield return StartCoroutine(FadeScreenTo(1f, 0.5f));
 
-        // 1. Reset seluruh flag progres
+        // 1. Reset seluruh flag progres, NPC, koper, dan puzzle untuk main lagi
         if (GameProgressionManager.Instance != null)
+        {
+            GameProgressionManager.Instance.ResetRunStatsForNewGame();
+        }
+        if (NPC2Manager.Instance != null)
+        {
+            NPC2Manager.Instance.ResetStateForNewRun("Pemain memilih Main Lagi dari Layar Tamat");
+        }
+        else if (GameProgressionManager.Instance != null)
         {
             GameProgressionManager.Instance.HandleLoopReset("Pemain memilih Main Lagi dari Layar Tamat");
         }
@@ -623,6 +632,21 @@ public class GameEndingUI : MonoBehaviour
         if (player != null)
         {
             player.SetMovementLocked(false);
+        }
+    }
+
+    public void OnBackToMainMenuClicked()
+    {
+        IsOpen = false;
+        if (endingRoot != null) endingRoot.SetActive(false);
+
+        if (MainMenuUI.Instance != null)
+        {
+            MainMenuUI.Instance.ReturnToMainMenu();
+        }
+        else
+        {
+            OnRestartLoopClicked();
         }
     }
     #endregion
@@ -920,7 +944,7 @@ public class GameEndingUI : MonoBehaviour
         cardRT.anchorMax = new Vector2(0.5f, 0.5f);
         cardRT.pivot = new Vector2(0.5f, 0.5f);
         cardRT.anchoredPosition = Vector2.zero;
-        cardRT.sizeDelta = new Vector2(720f, 440f);
+        cardRT.sizeDelta = new Vector2(760f, 505f);
 
         Image cardBg = cardObj.GetComponent<Image>();
         cardBg.color = new Color(0.07f, 0.08f, 0.12f, 0.94f);
@@ -1000,6 +1024,12 @@ public class GameEndingUI : MonoBehaviour
             new Color(0.14f, 0.16f, 0.20f, 0.9f), "🚶 Jelajahi Kereta", fontBold);
         exploreButton = btnExplore.GetComponent<Button>();
         exploreButton.onClick.AddListener(OnExploreClicked);
+
+        // Tombol 4: Kembali ke Menu Utama
+        GameObject btnMainMenu = CreateActionButton("Button_MainMenu", cardObj.transform, new Vector2(0f, -402f), new Vector2(380f, 40f),
+            new Color(0.32f, 0.15f, 0.18f, 0.95f), "Kembali ke Menu Utama", fontBold);
+        mainMenuButton = btnMainMenu.GetComponent<Button>();
+        mainMenuButton.onClick.AddListener(OnBackToMainMenuClicked);
 
         cardObj.SetActive(false);
     }

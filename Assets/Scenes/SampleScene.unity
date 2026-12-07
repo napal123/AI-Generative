@@ -609,7 +609,7 @@ RectTransform:
   m_AnchorMin: {x: 0.5, y: 0}
   m_AnchorMax: {x: 0.5, y: 0}
   m_AnchoredPosition: {x: -45, y: 192}
-  m_SizeDelta: {x: 90, y: 0}
+  m_SizeDelta: {x: 90, y: 198.62999}
   m_Pivot: {x: 0, y: 0}
 --- !u!114 &18673944
 MonoBehaviour:
@@ -1334,6 +1334,7 @@ MonoBehaviour:
   restartButton: {fileID: 128706352}
   replayButton: {fileID: 2057886737}
   exploreButton: {fileID: 1227879462}
+  mainMenuButton: {fileID: 0}
 --- !u!1 &72951627
 GameObject:
   m_ObjectHideFlags: 0
@@ -1813,10 +1814,10 @@ RectTransform:
   - {fileID: 356024435}
   m_Father: {fileID: 18673943}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
-  m_AnchorMin: {x: 0, y: 0}
-  m_AnchorMax: {x: 0, y: 0}
-  m_AnchoredPosition: {x: 0, y: 0}
-  m_SizeDelta: {x: 0, y: 90}
+  m_AnchorMin: {x: 0, y: 1}
+  m_AnchorMax: {x: 0, y: 1}
+  m_AnchoredPosition: {x: 45, y: -45}
+  m_SizeDelta: {x: 90, y: 90}
   m_Pivot: {x: 0.5, y: 0.5}
 --- !u!114 &126742546
 MonoBehaviour:
@@ -3192,7 +3193,10 @@ MonoBehaviour:
   blackoutMaxAlpha: 0.92
   blackoutColor: {r: 0.04, g: 0.06, b: 0.12, a: 1}
   blackoutFlickerDuration: 1.2
+  flashlightToggleKey: 102
+  flashlightActiveBlackoutAlpha: 0.56
   isDark: 0
+  isFlashlightOn: 0
 --- !u!4 &238584116
 Transform:
   m_ObjectHideFlags: 0
@@ -4942,7 +4946,22 @@ MonoBehaviour:
   fallbackGuardPos: {x: 47.31, y: -1.37}
   fallbackMechanicPos: {x: 62, y: -1.35}
   walkSpeed: 2
+  patrolWalkSpeed: 2.6
   fixedZPosition: -0.4
+  enablePatrolAfterInspect: 1
+  panelInspectDuration: 8
+  patrolPauseSeconds: 1.25
+  visionRangeDark: 6.8
+  visionRangeFlashlightOn: 10.5
+  visionVerticalTolerance: 2.4
+  suspicionFillRate: 0.95
+  suspicionCooldownRate: 0.55
+  visionConeColorCalm: {r: 1, g: 0.92, b: 0.35, a: 0.22}
+  visionConeColorAlert: {r: 1, g: 0.22, b: 0.18, a: 0.42}
+  caughtFailReason: 'Kondektur memergokimu berkeliaran di kereta!
+
+    Bersembunyilah
+    [C]/[S] atau matikan senter [F] saat Kondektur berpatroli.'
   characterName: Kondektur Kereta
   standingSprite: {fileID: 21300000, guid: 8d0c4b21a48822f49bbde404522cceaf, type: 3}
   dialoguePortrait: {fileID: 21300000, guid: 1f1112c2bd9ba774080b2073c4c9f42c, type: 3}
@@ -7849,6 +7868,14 @@ MonoBehaviour:
   prefixText: 
   showSeconds: 0
   autoStart: 1
+  allowFastForward: 1
+  fastForwardKey: 116
+  speedLevels:
+  - 1
+  - 4
+  - 8
+  autoResetOnSuitcaseWindow: 1
+  showFastForwardButton: 1
 --- !u!114 &550705698
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -9541,40 +9568,59 @@ MonoBehaviour:
   - wireName: Kabel Merah
     wireColor: {r: 0.92, g: 0.22, b: 0.22, a: 1}
     isDashedCutTarget: 0
+    voltageValue: 0
     wireButton: {fileID: 1044263074}
     wireImageTop: {fileID: 0}
     wireImageBottom: {fileID: 0}
+    numberTMP: {fileID: 0}
     dashedIndicator: {fileID: 0}
     dashedTMP: {fileID: 0}
+    badgeTMP: {fileID: 0}
+    cutGapObj: {fileID: 0}
     isCut: 0
   - wireName: Kabel Biru
     wireColor: {r: 0.25, g: 0.55, b: 0.95, a: 1}
     isDashedCutTarget: 0
+    voltageValue: 0
     wireButton: {fileID: 1074328024}
     wireImageTop: {fileID: 0}
     wireImageBottom: {fileID: 0}
+    numberTMP: {fileID: 0}
     dashedIndicator: {fileID: 0}
     dashedTMP: {fileID: 0}
+    badgeTMP: {fileID: 0}
+    cutGapObj: {fileID: 0}
     isCut: 0
   - wireName: Kabel Generator (Putus-putus)
     wireColor: {r: 0.22, g: 0.85, b: 0.4, a: 1}
     isDashedCutTarget: 1
+    voltageValue: 0
     wireButton: {fileID: 622811354}
     wireImageTop: {fileID: 0}
     wireImageBottom: {fileID: 0}
+    numberTMP: {fileID: 0}
     dashedIndicator: {fileID: 914733025}
     dashedTMP: {fileID: 0}
+    badgeTMP: {fileID: 0}
+    cutGapObj: {fileID: 0}
     isCut: 0
   - wireName: Kabel Kuning
     wireColor: {r: 0.95, g: 0.85, b: 0.2, a: 1}
     isDashedCutTarget: 0
+    voltageValue: 0
     wireButton: {fileID: 432222961}
     wireImageTop: {fileID: 0}
     wireImageBottom: {fileID: 0}
+    numberTMP: {fileID: 0}
     dashedIndicator: {fileID: 0}
     dashedTMP: {fileID: 0}
+    badgeTMP: {fileID: 0}
+    cutGapObj: {fileID: 0}
     isCut: 0
   isCompleted: 0
+  randomizePerLoop: 1
+  requiredCuts: 2
+  targetVoltageSum: 110
 --- !u!1 &647470493
 GameObject:
   m_ObjectHideFlags: 0
@@ -10450,6 +10496,10 @@ MonoBehaviour:
   normalDialogue:
   - Selamat siang, Mas. Koper kulit di bawah meja ini milik saya ya.
   - Jangan sembarangan disentuh ya Mas, isinya dokumen penting dan barang berharga!
+  secondVisitDialogue:
+  - Lho, Mas balik lagi? Saya kan sudah bilang tadi, tidak ada apa-apa di sini.
+  - (Merapatkan koper ke kakinya sambil melirik cemas) Memangnya ada perlu apa sampai
+    terus memperhatikan barang orang?
   stomachAcheDialogue:
   - Aduh Mas... dari tadi perut saya melilit sekali gara-gara makan sambal di stasiun
     sebelumnya.
@@ -22357,6 +22407,7 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: 
   timerUI: {fileID: 0}
+  moveOnCarriageChange: 1
   triggerHour: 11
   triggerMinute: 8
   seatA: {fileID: 1520191603}
@@ -25967,6 +26018,7 @@ MonoBehaviour:
   bgmGameplay: {fileID: 8300000, guid: ba1177fa620224b4988cf45103e684a4, type: 3}
   bgmCutscene: {fileID: 8300000, guid: 63d242a46d1060a4fb578c19b9660576, type: 3}
   sfxTypewriter: {fileID: 8300000, guid: 110fadf06e30fd84882b90ea1dffffe3, type: 3}
+  sfxSiren: {fileID: 0}
   masterVolume: 1
   bgmVolume: 0.55
   sfxVolume: 0.8
@@ -26530,6 +26582,10 @@ MonoBehaviour:
   isPowerCut: 0
   isConductorLured: 0
   isEngineDoorUnlocked: 0
+  loopCount: 1
+  wrongWireCutsInRun: 0
+  wrongLockAttemptsInRun: 0
+  totalPlaySeconds: 0
 --- !u!4 &1765530177
 Transform:
   m_ObjectHideFlags: 0
@@ -26653,10 +26709,10 @@ RectTransform:
   - {fileID: 1386760127}
   m_Father: {fileID: 18673943}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
-  m_AnchorMin: {x: 0, y: 0}
-  m_AnchorMax: {x: 0, y: 0}
-  m_AnchoredPosition: {x: 0, y: 0}
-  m_SizeDelta: {x: 0, y: 90}
+  m_AnchorMin: {x: 0, y: 1}
+  m_AnchorMax: {x: 0, y: 1}
+  m_AnchoredPosition: {x: 45, y: -153.63}
+  m_SizeDelta: {x: 90, y: 90}
   m_Pivot: {x: 0.5, y: 0.5}
 --- !u!114 &1821361410
 MonoBehaviour:

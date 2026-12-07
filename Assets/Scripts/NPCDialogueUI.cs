@@ -604,7 +604,7 @@ public class NPCDialogueUI : MonoBehaviour
         dTMP.fontSize = 24;
         dTMP.fontStyle = FontStyles.Bold;
         dTMP.lineSpacing = 18f;
-        dTMP.color = new Color(0.24f, 0.14f, 0.08f, 1f); // #3D2414 Cokelat Tua Tinta
+        dTMP.color = new Color(0.05f, 0.05f, 0.05f, 1f); // Hitam pekat kontras tinggi di kotak krem
         dTMP.enableWordWrapping = true;
 
         // 8. Tombol SKIP >> (Pojok Kiri Bawah)
@@ -640,7 +640,7 @@ public class NPCDialogueUI : MonoBehaviour
         skipTMP.fontSize = 15;
         skipTMP.fontStyle = FontStyles.Bold;
         skipTMP.alignment = TextAlignmentOptions.Center;
-        skipTMP.color = new Color(0.55f, 0.40f, 0.25f, 1f);
+        skipTMP.color = new Color(0.08f, 0.08f, 0.08f, 1f);
 
         // 9. Indikator Panah Lanjut (▼ di Pojok Kanan Bawah)
         GameObject indicatorObj = new GameObject("Indicator_Next", typeof(RectTransform));

@@ -54,6 +54,13 @@ public class TimerUI : MonoBehaviour
     [Tooltip("Mulai waktu otomatis saat game dijalankan")]
     [SerializeField] private bool autoStart = true;
 
+    [Header("Percepat Waktu [T]")]
+    [SerializeField] private bool allowFastForward = true;
+    [SerializeField] private KeyCode fastForwardKey = KeyCode.T;
+    [SerializeField] private float[] speedLevels = new float[] { 1f, 4f, 8f };
+    [SerializeField] private bool autoResetOnSuitcaseWindow = true;
+    [SerializeField] private bool showFastForwardButton = true;
+
     // Singleton agar mudah diakses oleh script lain seperti NPC
     public static TimerUI Instance { get; private set; }
 
@@ -70,6 +77,17 @@ public class TimerUI : MonoBehaviour
     private float endInGameSeconds;
     private float totalInGameSeconds;
     private bool isRunning = false;
+    private int currentSpeedIndex = 0;
+    private Color defaultTextColor = Color.white;
+    private bool hasCachedTextColor = false;
+    private GameObject fastForwardBtnObj;
+    private TextMeshProUGUI fastForwardBtnTMP;
+    private Image fastForwardBtnImg;
+
+    public float CurrentSpeedMultiplier =>
+        (allowFastForward && speedLevels != null && speedLevels.Length > 0)
+            ? speedLevels[Mathf.Clamp(currentSpeedIndex, 0, speedLevels.Length - 1)]
+            : 1f;
 
     // Event ketika waktu mencapai target (misal saat pukul 12:00 tepat)
     public delegate void TimerFinishedHandler();
@@ -105,15 +123,54 @@ public class TimerUI : MonoBehaviour
 
         if (tmpText == null) tmpText = GetComponent<TextMeshProUGUI>();
         if (legacyText == null) legacyText = GetComponent<Text>();
+
+        if (tmpText != null && !hasCachedTextColor)
+        {
+            defaultTextColor = tmpText.color;
+            hasCachedTextColor = true;
+        }
+        else if (legacyText != null && !hasCachedTextColor)
+        {
+            defaultTextColor = legacyText.color;
+            hasCachedTextColor = true;
+        }
     }
 
     private void Start()
     {
         InitializeTimer();
+        EnsureFastForwardHUDButton();
 
-        if (autoStart)
+        if (NPC2Manager.Instance != null)
+        {
+            NPC2Manager.Instance.OnSuitcaseBecameUnattended += HandleSuitcaseWindowStarted;
+            NPC2Manager.Instance.OnLoopResetTriggered += HandleLoopResetEvent;
+        }
+        if (GameProgressionManager.Instance != null)
+        {
+            GameProgressionManager.Instance.OnProgressionReset += ResetSpeedToNormal;
+            GameProgressionManager.Instance.OnPowerCutStateChanged += HandlePowerCutChanged;
+        }
+
+        if (autoStart && !MainMenuUI.IsMainMenuShowing && !OpeningCutsceneUI.IsPlaying)
         {
             isRunning = true;
+        }
+
+        UpdateFastForwardVisuals();
+    }
+
+    private void OnDestroy()
+    {
+        if (NPC2Manager.Instance != null)
+        {
+            NPC2Manager.Instance.OnSuitcaseBecameUnattended -= HandleSuitcaseWindowStarted;
+            NPC2Manager.Instance.OnLoopResetTriggered -= HandleLoopResetEvent;
+        }
+        if (GameProgressionManager.Instance != null)
+        {
+            GameProgressionManager.Instance.OnProgressionReset -= ResetSpeedToNormal;
+            GameProgressionManager.Instance.OnPowerCutStateChanged -= HandlePowerCutChanged;
         }
     }
 
@@ -150,14 +207,22 @@ public class TimerUI : MonoBehaviour
 
     private void Update()
     {
+        UpdateFastForwardButtonVisibility();
+
+        if (allowFastForward && isRunning && !IsAnyBlockingUIOpen() && Input.GetKeyDown(fastForwardKey))
+        {
+            CycleFastForwardSpeed();
+        }
+
         if (!isRunning) return;
 
-        elapsedRealTime += Time.deltaTime;
+        elapsedRealTime += Time.deltaTime * CurrentSpeedMultiplier;
 
         if (elapsedRealTime >= totalRealSeconds)
         {
             elapsedRealTime = totalRealSeconds;
             isRunning = false;
+            ResetSpeedToNormal();
             UpdateDisplay();
             OnTimerFinished?.Invoke();
             TriggerTimeOutReset();
@@ -222,7 +287,166 @@ public class TimerUI : MonoBehaviour
         elapsedRealTime = 0f;
         isRunning = false;
         hasTriggeredTimeOut = false;
+        ResetSpeedToNormal();
         UpdateDisplay();
+    }
+
+    public void CycleFastForwardSpeed()
+    {
+        if (!allowFastForward || speedLevels == null || speedLevels.Length == 0) return;
+
+        currentSpeedIndex = (currentSpeedIndex + 1) % speedLevels.Length;
+        AudioManager.Instance?.PlayUIClickSFX();
+        UpdateFastForwardVisuals();
+
+        float spd = CurrentSpeedMultiplier;
+        ScreenFader fader = ScreenFader.Instance ?? FindObjectOfType<ScreenFader>();
+        if (fader != null)
+        {
+            fader.ShowBanner(spd > 1.01f
+                ? $"PERCEPAT WAKTU: {spd:0.#}x AKTIF (Tekan [T] untuk ubah)"
+                : "KECEPATAN WAKTU: 1x NORMAL", 1.5f);
+        }
+    }
+
+    public void ResetSpeedToNormal()
+    {
+        if (currentSpeedIndex == 0)
+        {
+            UpdateFastForwardVisuals();
+            return;
+        }
+        currentSpeedIndex = 0;
+        UpdateFastForwardVisuals();
+    }
+
+    private void HandleSuitcaseWindowStarted()
+    {
+        if (autoResetOnSuitcaseWindow && currentSpeedIndex > 0)
+        {
+            ResetSpeedToNormal();
+            ScreenFader fader = ScreenFader.Instance ?? FindObjectOfType<ScreenFader>();
+            fader?.ShowBanner("NPC 2 MENINGGALKAN KOPER — WAKTU KEMBALI NORMAL (1x)", 2.2f);
+        }
+    }
+
+    private void HandlePowerCutChanged(bool isCut)
+    {
+        if (isCut && currentSpeedIndex > 0)
+        {
+            ResetSpeedToNormal();
+        }
+    }
+
+    private void HandleLoopResetEvent(string _) => ResetSpeedToNormal();
+
+    private bool IsAnyBlockingUIOpen()
+    {
+        if (MainMenuUI.IsOpen || OpeningCutsceneUI.IsPlaying || GameEndingUI.IsOpen) return true;
+        if (NPCDialogueUI.IsOpen || ItemPopupUI.IsOpen || SuitcaseLockUI.IsOpen) return true;
+        if (WireCutMinigameUI.IsOpen || EngineLockMinigameUI.IsOpen || DetectiveNotebookUI.IsOpen) return true;
+        if (NPC2Manager.Instance != null && NPC2Manager.Instance.IsResettingLoop) return true;
+        return false;
+    }
+
+    private void EnsureFastForwardHUDButton()
+    {
+        if (!showFastForwardButton || fastForwardBtnObj != null) return;
+
+        Transform parentTr = transform.parent;
+        if (parentTr == null)
+        {
+            Canvas c = FindObjectOfType<Canvas>();
+            if (c != null) parentTr = c.transform;
+        }
+        if (parentTr == null) return;
+
+        fastForwardBtnObj = new GameObject("FastForward_Time_Btn", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image), typeof(Button));
+        fastForwardBtnObj.transform.SetParent(parentTr, false);
+
+        RectTransform clockRT = GetComponent<RectTransform>();
+        RectTransform rt = fastForwardBtnObj.GetComponent<RectTransform>();
+        if (clockRT != null)
+        {
+            rt.anchorMin = clockRT.anchorMin;
+            rt.anchorMax = clockRT.anchorMax;
+            rt.pivot = new Vector2(0.5f, 0.5f);
+            rt.anchoredPosition = clockRT.anchoredPosition + new Vector2(0f, -44f);
+        }
+        else
+        {
+            rt.anchorMin = new Vector2(0f, 1f);
+            rt.anchorMax = new Vector2(0f, 1f);
+            rt.anchoredPosition = new Vector2(120f, -110f);
+        }
+        rt.sizeDelta = new Vector2(138f, 30f);
+
+        fastForwardBtnImg = fastForwardBtnObj.GetComponent<Image>();
+        fastForwardBtnImg.color = new Color(0.08f, 0.10f, 0.15f, 0.88f);
+
+        Outline outline = fastForwardBtnObj.AddComponent<Outline>();
+        outline.effectColor = new Color(0.92f, 0.75f, 0.28f, 0.7f);
+        outline.effectDistance = new Vector2(1.5f, -1.5f);
+
+        Button btn = fastForwardBtnObj.GetComponent<Button>();
+        btn.onClick.AddListener(() =>
+        {
+            if (allowFastForward && isRunning && !IsAnyBlockingUIOpen())
+            {
+                CycleFastForwardSpeed();
+            }
+        });
+
+        GameObject txtObj = new GameObject("Text_Speed", typeof(RectTransform), typeof(TextMeshProUGUI));
+        txtObj.transform.SetParent(fastForwardBtnObj.transform, false);
+        RectTransform tRT = txtObj.GetComponent<RectTransform>();
+        tRT.anchorMin = Vector2.zero;
+        tRT.anchorMax = Vector2.one;
+        tRT.sizeDelta = new Vector2(-8f, -4f);
+
+        fastForwardBtnTMP = txtObj.GetComponent<TextMeshProUGUI>();
+        if (tmpText != null && tmpText.font != null) fastForwardBtnTMP.font = tmpText.font;
+        fastForwardBtnTMP.fontSize = 14f;
+        fastForwardBtnTMP.fontStyle = FontStyles.Bold;
+        fastForwardBtnTMP.alignment = TextAlignmentOptions.Center;
+        fastForwardBtnTMP.color = new Color(0.95f, 0.90f, 0.72f, 1f);
+        fastForwardBtnTMP.raycastTarget = false;
+
+        UpdateFastForwardVisuals();
+    }
+
+    private void UpdateFastForwardButtonVisibility()
+    {
+        if (fastForwardBtnObj == null) return;
+        bool shouldShow = allowFastForward && showFastForwardButton &&
+                          !MainMenuUI.IsOpen && !OpeningCutsceneUI.IsPlaying && !GameEndingUI.IsOpen;
+        if (fastForwardBtnObj.activeSelf != shouldShow)
+        {
+            fastForwardBtnObj.SetActive(shouldShow);
+        }
+    }
+
+    private void UpdateFastForwardVisuals()
+    {
+        float spd = CurrentSpeedMultiplier;
+        bool isFast = spd > 1.01f;
+
+        if (hasCachedTextColor)
+        {
+            Color targetClockColor = isFast ? new Color(0.04f, 0.04f, 0.04f, 1f) : defaultTextColor;
+            if (tmpText != null) tmpText.color = targetClockColor;
+            else if (legacyText != null) legacyText.color = targetClockColor;
+        }
+
+        if (fastForwardBtnTMP != null)
+        {
+            fastForwardBtnTMP.text = isFast ? $"[T] {spd:0.#}x >>" : "[T] 1x >";
+            fastForwardBtnTMP.color = isFast ? new Color(0.04f, 0.04f, 0.04f, 1f) : new Color(0.95f, 0.90f, 0.75f, 1f);
+        }
+        if (fastForwardBtnImg != null)
+        {
+            fastForwardBtnImg.color = isFast ? new Color(0.94f, 0.74f, 0.24f, 0.96f) : new Color(0.08f, 0.10f, 0.15f, 0.88f);
+        }
     }
 
     /// <summary>
@@ -239,11 +463,15 @@ public class TimerUI : MonoBehaviour
 
         if (NPC2Manager.Instance != null)
         {
-            NPC2Manager.Instance.TriggerFail(timeoutReason);
+            NPC2Manager.Instance.TriggerFail(timeoutReason, true);
         }
-        else if (GameProgressionManager.Instance != null)
+        else
         {
-            GameProgressionManager.Instance.HandleLoopReset(timeoutReason);
+            AudioManager.Instance?.PlaySirenSFX();
+            if (GameProgressionManager.Instance != null)
+            {
+                GameProgressionManager.Instance.HandleLoopReset(timeoutReason);
+            }
         }
     }
 
@@ -273,6 +501,30 @@ public class TimerUI : MonoBehaviour
     {
         elapsedRealTime = Mathf.Clamp01(progress01) * totalRealSeconds;
         UpdateDisplay();
+    }
+
+    /// <summary>
+    /// Memajukan waktu in-game sebesar sejumlah menit (misalnya penalti kesalahan puzzle).
+    /// </summary>
+    public void AdvanceInGameMinutes(float gameMinutes)
+    {
+        if (totalInGameSeconds <= 0f || totalRealSeconds <= 0f) return;
+
+        float addInGameSeconds = gameMinutes * 60f;
+        float addRealSeconds = (addInGameSeconds / totalInGameSeconds) * totalRealSeconds;
+        elapsedRealTime = Mathf.Clamp(elapsedRealTime + addRealSeconds, 0f, totalRealSeconds);
+
+        if (elapsedRealTime >= totalRealSeconds)
+        {
+            isRunning = false;
+            UpdateDisplay();
+            OnTimerFinished?.Invoke();
+            TriggerTimeOutReset();
+        }
+        else
+        {
+            UpdateDisplay();
+        }
     }
 
     public bool IsFinished() => elapsedRealTime >= totalRealSeconds;

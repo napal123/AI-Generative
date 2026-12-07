@@ -131,7 +131,8 @@ public class EngineLockMinigameUI : MonoBehaviour
             return;
         }
 
-        // Shortcut instan 'K' untuk testing cepat
+#if UNITY_EDITOR
+        // Shortcut instan 'K' hanya di Editor untuk testing cepat
         if (Input.GetKeyDown(KeyCode.K))
         {
             if (!isSolved && !isAnimating)
@@ -140,11 +141,19 @@ public class EngineLockMinigameUI : MonoBehaviour
                 return;
             }
         }
+#endif
 
         if (isAnimating) return;
 
         // 1. Perbarui posisi senter mengikuti kursor mouse
         UpdateFlashlightPosition();
+
+        // 2. Efek kedipan halus cahaya senter saat menyusuri kegelapan
+        if (flashlightHaloImg != null)
+        {
+            float flicker = 0.34f + Mathf.PerlinNoise(Time.time * 7.5f, 0.5f) * 0.09f;
+            flashlightHaloImg.color = new Color(1f, 0.95f, 0.75f, flicker);
+        }
 
         // 2. Cek apakah senter sedang menyinari lubang kunci
         CheckKeyholeIllumination();
@@ -209,6 +218,11 @@ public class EngineLockMinigameUI : MonoBehaviour
         if (keyholePromptObj != null)
         {
             keyholePromptObj.SetActive(false);
+        }
+
+        if (!isSolved)
+        {
+            RandomizeLockAssemblyPosition();
         }
 
         // Posisi awal senter tepat di posisi mouse saat ini
@@ -354,6 +368,8 @@ public class EngineLockMinigameUI : MonoBehaviour
 
             yield return new WaitForSeconds(0.12f);
 
+            AudioManager.Instance?.PlayLockClickSFX();
+
             // 2. Animasi putar kunci 90 derajat (0.35s)
             elapsed = 0f;
             float turnDuration = 0.35f;
@@ -368,6 +384,7 @@ public class EngineLockMinigameUI : MonoBehaviour
         }
 
         // 3. Efek Suara / Notifikasi Keberhasilan
+        AudioManager.Instance?.PlaySuccessSFX();
         isSolved = true;
         if (GameProgressionManager.Instance != null)
         {
@@ -400,6 +417,25 @@ public class EngineLockMinigameUI : MonoBehaviour
             GameEndingUI ending = FindObjectOfType<GameEndingUI>(true);
             if (ending != null) ending.TriggerEndingSequence();
         }
+    }
+
+    private void RandomizeLockAssemblyPosition()
+    {
+        if (litSceneRT == null) return;
+
+        // Variasikan posisi pelat gagang & lubang kunci di pintu baja agar pemain menyapu area dengan senter
+        Vector2 offset = new Vector2(
+            UnityEngine.Random.Range(-190f, 160f),
+            UnityEngine.Random.Range(-85f, 75f)
+        );
+
+        Transform plateTr = litSceneRT.Find("Door_Handle_Plate");
+        Transform leverTr = litSceneRT.Find("Door_Lever");
+
+        if (plateTr is RectTransform pRT) pRT.anchoredPosition = new Vector2(20f, 10f) + offset;
+        if (leverTr is RectTransform lRT) lRT.anchoredPosition = new Vector2(85f, 85f) + offset;
+        if (keyholeRT != null) keyholeRT.anchoredPosition = new Vector2(20f, -55f) + offset;
+        if (keyVisualRT != null) keyVisualRT.anchoredPosition = new Vector2(20f, -55f) + offset;
     }
 
     private void HandleLoopReset()

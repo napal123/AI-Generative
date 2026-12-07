@@ -107,8 +107,12 @@ public class NPC3Passenger : MonoBehaviour
     {
         if (!isPlayerNearby) return;
 
-        // Cegah interaksi jika pop-up dialog lain sedang aktif
-        if (ItemPopupUI.IsOpen || NPCDialogueUI.IsOpen || SuitcaseLockUI.IsOpen) return;
+        // Cegah interaksi jika pop-up dialog atau modal lain sedang aktif
+        if (MainMenuUI.IsOpen || OpeningCutsceneUI.IsPlaying || GameEndingUI.IsOpen ||
+            ItemPopupUI.IsOpen || NPCDialogueUI.IsOpen || SuitcaseLockUI.IsOpen ||
+            WireCutMinigameUI.IsOpen || EngineLockMinigameUI.IsOpen ||
+            DetectiveNotebookUI.IsOpen || StealthHideManager.IsHiding)
+            return;
 
         if (Input.GetKeyDown(talkKey))
         {
@@ -187,11 +191,22 @@ public class NPC3Passenger : MonoBehaviour
         Debug.Log("[NPC3Passenger] NPC 3 berhasil memberikan item Senter kepada pemain!");
     }
 
-    private void HandleLoopReset()
+    public void ResetForNewLoop(bool ensureActive = true)
     {
+        if (ensureActive && !gameObject.activeSelf)
+        {
+            gameObject.SetActive(true);
+        }
+
         hasGivenFlashlight = false;
         isPlayerNearby = false;
         if (interactionPrompt != null) interactionPrompt.SetActive(false);
+        EnsureSprites();
+    }
+
+    private void HandleLoopReset()
+    {
+        ResetForNewLoop(false);
     }
 
     private void EnsureSprites()

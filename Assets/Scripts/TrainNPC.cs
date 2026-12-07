@@ -25,10 +25,12 @@ public class TrainNPC : MonoBehaviour
     [Tooltip("Referensi ke script TimerUI (akan otomatis dicari jika kosong)")]
     [SerializeField] private TimerUI timerUI;
 
-    [Header("Jadwal Berpindah")]
-    [Tooltip("Jam target untuk mulai berdiri (default: 11)")]
+    [Header("Jadwal & Pemicu Berpindah")]
+    [Tooltip("Jika aktif, NPC 1 langsung berdiri & pindah kursi saat pemain pindah ke gerbong lain")]
+    [SerializeField] private bool moveOnCarriageChange = true;
+    [Tooltip("Jam target cadangan untuk mulai berdiri jika moveOnCarriageChange dimatikan (default: 11)")]
     [SerializeField] private int triggerHour = 11;
-    [Tooltip("Menit target untuk mulai berdiri (default: 8 -> pukul 11:08)")]
+    [Tooltip("Menit target cadangan untuk mulai berdiri (default: 8 -> pukul 11:08)")]
     [SerializeField] private int triggerMinute = 8;
 
     public int TriggerHour => triggerHour;
@@ -82,12 +84,12 @@ public class TrainNPC : MonoBehaviour
 
     [Header("Isi Dialog NPC 1")]
     [TextArea(2, 4)]
-    [Tooltip("Dialog saat masih duduk santai di Kursi A (sebelum pukul 11:08)")]
+    [Tooltip("Dialog saat masih duduk santai di Kursi A (sebelum pemain pindah gerbong)")]
     [SerializeField] private string[] seatADialogue = new string[]
     {
         "Selamat siang, Mas. Sedang menikmati suasana gerbong?",
         "Saya sedang beristirahat sebentar sambil membaca koran pagi ini, tapi kepala saya agak pusing...",
-        "Rencananya sekitar pukul 11:08 nanti saya mau pindah ke kursi seberang sana mencari udara segar."
+        "Sebentar lagi saya mau pindah ke kursi seberang mencari udara segar. Coba saja Mas lihat-lihat dulu gerbong lain."
     };
 
     [TextArea(2, 4)]
@@ -268,6 +270,13 @@ public class TrainNPC : MonoBehaviour
         {
             NPC2Manager.Instance.OnLoopResetTriggered += HandleLoopReset;
         }
+
+        // Dengarkan perpindahan gerbong pemain untuk memicu perpindahan NPC 1
+        if (GameProgressionManager.Instance != null)
+        {
+            GameProgressionManager.Instance.OnCarriagesExploredChanged += HandleCarriageExploredChanged;
+            GameProgressionManager.Instance.OnProgressionReset += ResetToSeatA;
+        }
     }
 
     private void OnDestroy()
@@ -275,6 +284,21 @@ public class TrainNPC : MonoBehaviour
         if (NPC2Manager.Instance != null)
         {
             NPC2Manager.Instance.OnLoopResetTriggered -= HandleLoopReset;
+        }
+        if (GameProgressionManager.Instance != null)
+        {
+            GameProgressionManager.Instance.OnCarriagesExploredChanged -= HandleCarriageExploredChanged;
+            GameProgressionManager.Instance.OnProgressionReset -= ResetToSeatA;
+        }
+    }
+
+    private void HandleCarriageExploredChanged(bool explored)
+    {
+        if (moveOnCarriageChange && explored && !hasTriggeredMove && currentState == NPCState.SittingAtSeatA)
+        {
+            hasTriggeredMove = true;
+            Debug.Log("[TrainNPC] Pemain berpindah gerbong! NPC 1 mulai pindah ke Kursi B dan meninggalkan koran.");
+            StartCoroutine(StandAndMoveRoutine());
         }
     }
 
@@ -340,10 +364,13 @@ public class TrainNPC : MonoBehaviour
 
     private void Update()
     {
-        // 1. Cek apakah jam game sudah mencapai 11:15
+        // 1. Pemicu perpindahan: saat pemain pindah gerbong (atau fallback jadwal jam jika mode timer dipakai)
         if (!hasTriggeredMove && currentState == NPCState.SittingAtSeatA)
         {
-            if (timerUI != null && timerUI.HasReachedTime(triggerHour, triggerMinute))
+            bool carriageChanged = moveOnCarriageChange && GameProgressionManager.Instance != null && GameProgressionManager.Instance.hasExploredCarriages;
+            bool timerReached = !moveOnCarriageChange && timerUI != null && timerUI.HasReachedTime(triggerHour, triggerMinute);
+
+            if (carriageChanged || timerReached)
             {
                 hasTriggeredMove = true;
                 StartCoroutine(StandAndMoveRoutine());

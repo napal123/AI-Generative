@@ -92,6 +92,7 @@ public class NPC2Manager : MonoBehaviour
     private bool prevUnattendedState = false;
     private bool hasEvaluatedAtReturn = false;
     private bool isResettingLoop = false;
+    private bool npc3InitiallyActive = true;
 
     public string SecretCode => secretCode;
     public bool IsResettingLoop => isResettingLoop;
@@ -115,6 +116,16 @@ public class NPC2Manager : MonoBehaviour
         if (timerUI == null)
         {
             timerUI = TimerUI.Instance ?? FindObjectOfType<TimerUI>();
+        }
+
+        if (npc3Object == null)
+        {
+            NPC3Passenger foundNpc3 = FindObjectOfType<NPC3Passenger>(true);
+            if (foundNpc3 != null) npc3Object = foundNpc3.gameObject;
+        }
+        if (npc3Object != null)
+        {
+            npc3InitiallyActive = npc3Object.activeSelf;
         }
     }
 
@@ -254,21 +265,32 @@ public class NPC2Manager : MonoBehaviour
     }
 
     /// <summary>
-    /// Kondisi Gagal: Memanggil kondektur -> Reset Loop waktu ke 11:00
+    /// Kondisi Gagal: Memanggil kondektur -> Bunyikan sirine sebelum fade out reset loop ke 11:00
     /// </summary>
     public void TriggerFail(string reason)
     {
-        if (isResettingLoop) return;
-
-        StartCoroutine(ResetLoopRoutine(reason));
+        TriggerFail(reason, true);
     }
 
-    private IEnumerator ResetLoopRoutine(string reason)
+    public void TriggerFail(string reason, bool playSiren)
+    {
+        if (isResettingLoop) return;
+
+        StartCoroutine(ResetLoopRoutine(reason, playSiren));
+    }
+
+    private IEnumerator ResetLoopRoutine(string reason, bool playSiren = true)
     {
         isResettingLoop = true;
         Debug.LogWarning($"[NPC2Manager] FAIL / RESET TRIGGERED: {reason}");
 
-        // 1. Tampilkan banner peringatan panik / batas waktu
+        // 1. Tampilkan banner peringatan panik / batas waktu + bunyikan SFX sirine sebelum fade out
+        if (playSiren && AudioManager.Instance != null)
+        {
+            AudioManager.Instance.StopBGM(0.3f);
+            AudioManager.Instance.PlaySirenSFX();
+        }
+
         ScreenFader fader = ScreenFader.Instance ?? FindObjectOfType<ScreenFader>();
         if (fader != null)
         {
@@ -319,16 +341,16 @@ public class NPC2Manager : MonoBehaviour
         hasNewspaperClue = false;
         isNPC2Solved = false;
 
-        // Nonaktifkan NPC 3 jika sempat muncul
+        // Kembalikan NPC 3 sesuai status awalnya (di scene aktif sejak awal agar pemain bisa bicara & dapat senter)
         if (npc3Object != null)
         {
-            npc3Object.SetActive(false);
+            npc3Object.SetActive(npc3InitiallyActive);
         }
         foreach (var npc3 in FindObjectsOfType<NPC3Passenger>(true))
         {
-            if (npc3 != null && npc3.gameObject != null)
+            if (npc3 != null)
             {
-                npc3.gameObject.SetActive(false);
+                npc3.ResetForNewLoop(npc3InitiallyActive);
             }
         }
 
@@ -420,6 +442,38 @@ public class NPC2Manager : MonoBehaviour
         }
 
         isResettingLoop = false;
+    }
+
+    public void ResetStateForNewRun(string reason = "Permainan diulang")
+    {
+        currentTime = 1100f;
+        isSuitcaseUnattended = false;
+        prevUnattendedState = false;
+        hasEvaluatedAtReturn = false;
+
+        isSuitcaseUnlocked = false;
+        isSuitcaseClosed = true;
+        hasClue1 = false;
+        hasNewspaperClue = false;
+        isNPC2Solved = false;
+
+        if (npc3Object != null) npc3Object.SetActive(npc3InitiallyActive);
+        foreach (var npc3 in FindObjectsOfType<NPC3Passenger>(true))
+        {
+            if (npc3 != null) npc3.ResetForNewLoop(npc3InitiallyActive);
+        }
+
+        FindObjectOfType<TrainNPC>()?.ResetToSeatA();
+        FindObjectOfType<NPC2Character>()?.ResetToSittingPosition();
+        FindObjectOfType<SuitcaseObject>()?.ResetSuitcaseState();
+        (SuitcaseLockUI.Instance ?? FindObjectOfType<SuitcaseLockUI>(true))?.ResetLockState();
+        (InventoryUI.Instance ?? FindObjectOfType<InventoryUI>(true))?.ResetInventory();
+        WireCutMinigameUI.Instance?.ResetMinigame();
+        FindObjectOfType<ConductorAI>()?.ResetToGuardPost();
+        TrainLightingManager.Instance?.RestoreNormalLighting();
+        DetectiveNotebookUI.Instance?.ResetAllTasksAndNotebook();
+        GameProgressionManager.Instance?.HandleLoopReset(reason);
+        OnLoopResetTriggered?.Invoke(reason);
     }
 
     #region Public Action Callbacks

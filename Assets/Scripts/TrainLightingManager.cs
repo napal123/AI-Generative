@@ -27,12 +27,20 @@ public class TrainLightingManager : MonoBehaviour
     [Tooltip("Durasi transisi kedip padam listrik (detik)")]
     [SerializeField] private float blackoutFlickerDuration = 1.2f;
 
+    [Header("Senter Portabel Saat Blackout [F]")]
+    [Tooltip("Tombol untuk menyalakan/mematikan senter saat lampu padam & pemain sudah memiliki Senter")]
+    [SerializeField] private KeyCode flashlightToggleKey = KeyCode.F;
+    [Range(0f, 1f)]
+    [SerializeField] private float flashlightActiveBlackoutAlpha = 0.56f;
+
     [Header("Status Pencahayaan")]
     [SerializeField] private bool isDark = false;
+    [SerializeField] private bool isFlashlightOn = false;
 
     private Coroutine lightingRoutine;
 
     public bool IsDark => isDark;
+    public bool IsFlashlightOn => isFlashlightOn;
 
     private void Awake()
     {
@@ -64,6 +72,47 @@ public class TrainLightingManager : MonoBehaviour
 
         // Pastikan lampu menyala di awal permainan
         RestoreNormalLighting();
+    }
+
+    private void Update()
+    {
+        if (!isDark) return;
+        if (MainMenuUI.IsOpen || OpeningCutsceneUI.IsPlaying || GameEndingUI.IsOpen) return;
+        if (NPCDialogueUI.IsOpen || ItemPopupUI.IsOpen || SuitcaseLockUI.IsOpen || WireCutMinigameUI.IsOpen || EngineLockMinigameUI.IsOpen || DetectiveNotebookUI.IsOpen) return;
+
+        bool hasFlashlight = GameProgressionManager.Instance != null && GameProgressionManager.Instance.hasFlashlight;
+        if (hasFlashlight && Input.GetKeyDown(flashlightToggleKey))
+        {
+            TogglePortableFlashlight();
+        }
+    }
+
+    public void TogglePortableFlashlight()
+    {
+        if (!isDark) return;
+        isFlashlightOn = !isFlashlightOn;
+        AudioManager.Instance?.PlayLockClickSFX();
+
+        if (blackoutCanvasGroup != null)
+        {
+            blackoutCanvasGroup.alpha = isFlashlightOn ? flashlightActiveBlackoutAlpha : blackoutMaxAlpha;
+        }
+
+        ScreenFader fader = ScreenFader.Instance ?? FindObjectOfType<ScreenFader>();
+        if (fader != null)
+        {
+            fader.ShowBanner(isFlashlightOn ? "SENTER DINYALAKAN [F] — Area Gerbong Terlihat Lebih Jelas" : "SENTER DIMATIKAN [F]");
+        }
+    }
+
+    public void ForceFlashlightOff()
+    {
+        if (!isFlashlightOn) return;
+        isFlashlightOn = false;
+        if (isDark && blackoutCanvasGroup != null)
+        {
+            blackoutCanvasGroup.alpha = blackoutMaxAlpha;
+        }
     }
 
     private void OnDestroy()
@@ -106,6 +155,7 @@ public class TrainLightingManager : MonoBehaviour
     public void RestoreNormalLighting()
     {
         isDark = false;
+        isFlashlightOn = false;
         if (lightingRoutine != null) StopCoroutine(lightingRoutine);
 
         EnsureBlackoutOverlay();
@@ -171,54 +221,88 @@ public class TrainLightingManager : MonoBehaviour
         // Padam total stabil
         float t = 0f;
         float startA = blackoutCanvasGroup.alpha;
+        float targetAlpha = isFlashlightOn ? flashlightActiveBlackoutAlpha : blackoutMaxAlpha;
         while (t < 0.4f)
         {
             t += Time.deltaTime;
-            blackoutCanvasGroup.alpha = Mathf.Lerp(startA, blackoutMaxAlpha, t / 0.4f);
+            blackoutCanvasGroup.alpha = Mathf.Lerp(startA, targetAlpha, t / 0.4f);
             yield return null;
         }
 
-        blackoutCanvasGroup.alpha = blackoutMaxAlpha;
+        blackoutCanvasGroup.alpha = targetAlpha;
         Debug.Log("[TrainLightingManager] Pemadaman listrik berhasil! Seluruh gerbong kini gelap gulita.");
     }
 
     /// <summary>
-    /// Memastikan objek Canvas Overlay Gelap sudah terpasang
+    /// Memastikan objek Canvas Overlay Gelap sudah terpasang pada Canvas khusus (sortingOrder -50)
+    /// agar hanya menggelapkan dunia game 2D tanpa ikut menggelapkan UI/HUD.
     /// </summary>
     private void EnsureBlackoutOverlay()
     {
-        if (blackoutCanvasGroup != null) return;
-
-        Canvas canvas = GetComponentInChildren<Canvas>() ?? FindObjectOfType<Canvas>();
-        if (canvas == null) return;
-
-        // Cari atau buat panel blackout
-        Transform existing = canvas.transform.Find("Blackout_Darkness_Overlay");
-        GameObject overlayObj;
-
-        if (existing != null)
+        if (blackoutCanvasGroup != null &&
+            blackoutCanvasGroup.transform.parent != null &&
+            blackoutCanvasGroup.transform.parent.name == "Canvas_Blackout_Overlay")
         {
-            overlayObj = existing.gameObject;
+            return;
+        }
+
+        // Siapkan Canvas tersendiri di bawah semua UI Canvas (sortingOrder = -50)
+        Canvas blackoutCanvas = null;
+        GameObject existingCanvasObj = GameObject.Find("Canvas_Blackout_Overlay");
+        if (existingCanvasObj != null)
+        {
+            blackoutCanvas = existingCanvasObj.GetComponent<Canvas>();
+        }
+
+        if (blackoutCanvas == null)
+        {
+            GameObject canvasObj = new GameObject("Canvas_Blackout_Overlay", typeof(Canvas), typeof(CanvasScaler));
+            canvasObj.transform.SetParent(transform, false);
+            blackoutCanvas = canvasObj.GetComponent<Canvas>();
+            blackoutCanvas.renderMode = RenderMode.ScreenSpaceOverlay;
+            blackoutCanvas.sortingOrder = -50;
+
+            CanvasScaler scaler = canvasObj.GetComponent<CanvasScaler>();
+            scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
+            scaler.referenceResolution = new Vector2(1920f, 1080f);
+            scaler.matchWidthOrHeight = 0.5f;
         }
         else
         {
-            overlayObj = new GameObject("Blackout_Darkness_Overlay", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image), typeof(CanvasGroup));
-            overlayObj.transform.SetParent(canvas.transform, false);
-
-            RectTransform rt = overlayObj.GetComponent<RectTransform>();
-            rt.anchorMin = Vector2.zero;
-            rt.anchorMax = Vector2.one;
-            rt.sizeDelta = Vector2.zero;
+            blackoutCanvas.renderMode = RenderMode.ScreenSpaceOverlay;
+            blackoutCanvas.sortingOrder = -50;
         }
 
-        blackoutImage = overlayObj.GetComponent<Image>();
+        GameObject overlayObj = blackoutCanvasGroup != null ? blackoutCanvasGroup.gameObject : null;
+        if (overlayObj == null)
+        {
+            Transform existing = blackoutCanvas.transform.Find("Blackout_Darkness_Overlay");
+            if (existing != null) overlayObj = existing.gameObject;
+        }
+
+        if (overlayObj == null)
+        {
+            overlayObj = new GameObject("Blackout_Darkness_Overlay", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image), typeof(CanvasGroup));
+        }
+
+        if (overlayObj.transform.parent != blackoutCanvas.transform)
+        {
+            overlayObj.transform.SetParent(blackoutCanvas.transform, false);
+        }
+
+        RectTransform rt = overlayObj.GetComponent<RectTransform>();
+        rt.anchorMin = Vector2.zero;
+        rt.anchorMax = Vector2.one;
+        rt.sizeDelta = Vector2.zero;
+
+        blackoutImage = overlayObj.GetComponent<Image>() ?? overlayObj.AddComponent<Image>();
         blackoutImage.color = blackoutColor;
         blackoutImage.raycastTarget = false; // Jangan blokir klik tombol UI lain
 
-        blackoutCanvasGroup = overlayObj.GetComponent<CanvasGroup>();
+        blackoutCanvasGroup = overlayObj.GetComponent<CanvasGroup>() ?? overlayObj.AddComponent<CanvasGroup>();
         blackoutCanvasGroup.blocksRaycasts = false;
         blackoutCanvasGroup.interactable = false;
-        blackoutCanvasGroup.alpha = 0f;
-        overlayObj.SetActive(false);
+        blackoutCanvasGroup.alpha = isDark ? (isFlashlightOn ? flashlightActiveBlackoutAlpha : blackoutMaxAlpha) : 0f;
+        overlayObj.SetActive(isDark);
     }
 }

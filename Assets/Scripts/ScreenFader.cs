@@ -52,6 +52,7 @@ public class ScreenFader : MonoBehaviour
         if (bannerCanvasGroup != null)
         {
             bannerCanvasGroup.alpha = 0f;
+            ConfigureBannerLayout();
         }
     }
 
@@ -114,7 +115,9 @@ public class ScreenFader : MonoBehaviour
 
     private IEnumerator BannerRoutine(string text, float displayDuration)
     {
+        ConfigureBannerLayout();
         bannerText.text = text;
+        FitBannerToContent(text);
         bannerCanvasGroup.alpha = 0f;
 
         // Fade In banner
@@ -219,24 +222,75 @@ public class ScreenFader : MonoBehaviour
         bannerOutline.effectColor = new Color(0.9f, 0.75f, 0.25f, 0.6f);
         bannerOutline.effectDistance = new Vector2(2f, -2f);
 
-        // Teks Nama Gerbong
+        // Teks Nama Gerbong & Peringatan
         GameObject textObj = new GameObject("Banner_Text", typeof(RectTransform));
         textObj.transform.SetParent(bannerObj.transform, false);
         RectTransform textRT = textObj.GetComponent<RectTransform>();
         textRT.anchorMin = Vector2.zero;
         textRT.anchorMax = Vector2.one;
-        textRT.sizeDelta = Vector2.zero;
+        textRT.sizeDelta = new Vector2(-36f, -14f);
 
         TextMeshProUGUI bTMP = textObj.AddComponent<TextMeshProUGUI>();
         bTMP.text = "GERBONG 1";
-        bTMP.fontSize = 24;
+        bTMP.fontSize = 23;
+        bTMP.fontSizeMin = 15;
+        bTMP.fontSizeMax = 24;
+        bTMP.enableAutoSizing = true;
+        bTMP.enableWordWrapping = true;
         bTMP.fontStyle = FontStyles.Bold;
         bTMP.alignment = TextAlignmentOptions.Center;
         bTMP.color = new Color(1f, 0.88f, 0.45f, 1f); // Emas
+        bTMP.raycastTarget = false;
 
         this.bannerCanvasGroup = bannerCG;
         this.bannerText = bTMP;
 
         Debug.Log("[ScreenFader] Screen Fader Overlay & Banner berhasil dirakit otomatis!");
+    }
+
+    private void ConfigureBannerLayout()
+    {
+        if (bannerText == null) return;
+
+        bannerText.enableWordWrapping = true;
+        bannerText.enableAutoSizing = true;
+        bannerText.fontSizeMin = 14f;
+        bannerText.fontSizeMax = 23f;
+        bannerText.alignment = TextAlignmentOptions.Center;
+        bannerText.raycastTarget = false;
+
+        RectTransform textRT = bannerText.rectTransform;
+        if (textRT != null)
+        {
+            textRT.anchorMin = Vector2.zero;
+            textRT.anchorMax = Vector2.one;
+            textRT.anchoredPosition = Vector2.zero;
+            textRT.sizeDelta = new Vector2(-40f, -16f);
+        }
+    }
+
+    private void FitBannerToContent(string text)
+    {
+        if (bannerCanvasGroup == null || bannerText == null) return;
+
+        RectTransform bannerRT = bannerCanvasGroup.GetComponent<RectTransform>();
+        if (bannerRT == null) return;
+
+        // Tentukan lebar kotak proporsional (lebih lebar untuk pesan peringatan panjang, tetap rapi di atas tengah)
+        bool hasNewline = text.Contains("\n");
+        float targetWidth = (text.Length > 42 || hasNewline) ? 820f : 620f;
+        float textAreaWidth = targetWidth - 44f;
+
+        Vector2 pref = bannerText.GetPreferredValues(text, textAreaWidth, 0f);
+        float targetHeight = Mathf.Clamp(pref.y + 24f, 62f, 128f);
+
+        // Turunkan sedikit posisi banner jika HUD stealth kondektur di atas tengah sedang tampil agar tidak bertumpuk
+        bool stealthHudVisible = false;
+        GameObject stealthHud = GameObject.Find("Stealth_Conductor_HUD");
+        if (stealthHud != null && stealthHud.activeInHierarchy) stealthHudVisible = true;
+
+        bannerRT.anchoredPosition = new Vector2(0f, stealthHudVisible ? -102f : -36f);
+        bannerRT.sizeDelta = new Vector2(targetWidth, targetHeight);
+        bannerText.ForceMeshUpdate();
     }
 }

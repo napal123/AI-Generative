@@ -185,6 +185,7 @@ public class DetectiveNotebookUI : MonoBehaviour
 
     private bool IsBlockingUIOpen()
     {
+        if (MainMenuUI.IsOpen) return true;
         if (OpeningCutsceneUI.IsPlaying) return true;
         if (NPCDialogueUI.IsOpen) return true;
         if (ItemPopupUI.IsOpen) return true;
@@ -273,7 +274,7 @@ public class DetectiveNotebookUI : MonoBehaviour
             {
                 Title = "Buka Koper Kulit Tanpa Ketahuan",
                 Hint = "Koper digembok 3-angka. Cari petunjuk angka di poster rute saat pemilik ke toilet.",
-                CompletedSummary = "Kombinasi gembok (8-5-2) berhasil dibuka.",
+                CompletedSummary = "Kombinasi gembok koper berhasil dibuka.",
                 Carriage = "Gerbong 2 (Penumpang)",
                 IsCompleted = () => (NPC2Manager.Instance != null && NPC2Manager.Instance.isSuitcaseUnlocked) ||
                                     (GameProgressionManager.Instance != null && GameProgressionManager.Instance.isSuitcaseUnlocked)
@@ -426,7 +427,12 @@ public class DetectiveNotebookUI : MonoBehaviour
             else
             {
                 if (knownSuitcaseCode)
-                    return "Pemiliknya sedang di toilet! Masukkan kode rahasia (852) yang tercatat di bukumu sebelum dia kembali!";
+                {
+                    string activeCode = (NPC2Manager.Instance != null && !string.IsNullOrEmpty(NPC2Manager.Instance.SecretCode))
+                        ? NPC2Manager.Instance.SecretCode
+                        : "852";
+                    return $"Pemiliknya sedang di toilet! Masukkan kode rahasia ({activeCode}) yang tercatat di bukumu sebelum dia kembali!";
+                }
                 return "Pemiliknya sedang ke toilet! Coba cari petunjuk angka di poster rute untuk membuka koper!";
             }
         }
@@ -678,12 +684,19 @@ public class DetectiveNotebookUI : MonoBehaviour
             });
         }
 
-        // 2. Catatan Kode Rute (8-5-2)
+        // 2. Catatan Kode Rute Dinamis
         if (knownSuitcaseCode || (GameProgressionManager.Instance != null && GameProgressionManager.Instance.isSuitcaseUnlocked))
         {
+            string activeCode = (NPC2Manager.Instance != null && !string.IsNullOrEmpty(NPC2Manager.Instance.SecretCode))
+                ? NPC2Manager.Instance.SecretCode
+                : "852";
+            string dashedCode = activeCode.Length == 3
+                ? $"{activeCode[0]}-{activeCode[1]}-{activeCode[2]}"
+                : activeCode;
+
             list.Add(new DiscoveredItem
             {
-                title = "Kode Rute Kereta [8-5-2]",
+                title = $"Kode Rute Kereta [{dashedCode}]",
                 description = "Kombinasi 3-digit dari poster rute untuk membuka gembok koper Ibu-ibu.",
                 icon = routeCodeIcon ?? newspaperIcon
             });
@@ -785,13 +798,13 @@ public class DetectiveNotebookUI : MonoBehaviour
                     {
                         taskStatusIconTexts[slot].text = "✓";
                         taskStatusIconTexts[slot].fontStyle = FontStyles.Bold;
-                        taskStatusIconTexts[slot].color = new Color(0.18f, 0.49f, 0.20f, 1f); // Forest Green
+                        taskStatusIconTexts[slot].color = new Color(0.08f, 0.40f, 0.12f, 1f);
                     }
 
                     if (taskTitleTexts[slot] != null)
                     {
                         taskTitleTexts[slot].text = $"<s>{taskIdx + 1}. {missionTasks[taskIdx].Title}</s>";
-                        taskTitleTexts[slot].color = new Color(0.38f, 0.30f, 0.24f, 0.85f);
+                        taskTitleTexts[slot].color = new Color(0.22f, 0.22f, 0.22f, 0.92f);
                     }
 
                     if (taskDescTexts[slot] != null)
@@ -800,7 +813,7 @@ public class DetectiveNotebookUI : MonoBehaviour
                             ? missionTasks[taskIdx].CompletedSummary
                             : "Tugas telah diselesaikan.";
                         taskDescTexts[slot].text = $"<s>{summary}</s>";
-                        taskDescTexts[slot].color = new Color(0.48f, 0.40f, 0.32f, 0.75f);
+                        taskDescTexts[slot].color = new Color(0.26f, 0.26f, 0.26f, 0.88f);
                     }
                 }
                 else if (isCurrent)
@@ -810,19 +823,19 @@ public class DetectiveNotebookUI : MonoBehaviour
                     {
                         taskStatusIconTexts[slot].text = "▶";
                         taskStatusIconTexts[slot].fontStyle = FontStyles.Bold;
-                        taskStatusIconTexts[slot].color = new Color(0.90f, 0.38f, 0.05f, 1f); // Vibrant Gold Amber
+                        taskStatusIconTexts[slot].color = new Color(0.75f, 0.22f, 0.02f, 1f);
                     }
 
                     if (taskTitleTexts[slot] != null)
                     {
                         taskTitleTexts[slot].text = $"<b>TARGET {taskIdx + 1}:</b> {missionTasks[taskIdx].Title}";
-                        taskTitleTexts[slot].color = new Color(0.18f, 0.10f, 0.04f, 1f); // Deep Dark Brown
+                        taskTitleTexts[slot].color = new Color(0.05f, 0.05f, 0.05f, 1f);
                     }
 
                     if (taskDescTexts[slot] != null)
                     {
                         taskDescTexts[slot].text = GetContextualHint(taskIdx);
-                        taskDescTexts[slot].color = new Color(0.28f, 0.16f, 0.08f, 0.98f);
+                        taskDescTexts[slot].color = new Color(0.06f, 0.06f, 0.06f, 1f);
                     }
                 }
             }
@@ -1110,7 +1123,7 @@ public class DetectiveNotebookUI : MonoBehaviour
         if (font != null) itemDetailTitleText.font = font;
         itemDetailTitleText.fontSize = 14f;
         itemDetailTitleText.fontStyle = FontStyles.Bold;
-        itemDetailTitleText.color = new Color(0.20f, 0.12f, 0.06f, 1f); // Deep Espresso
+        itemDetailTitleText.color = new Color(0.05f, 0.05f, 0.05f, 1f);
         itemDetailTitleText.text = "Item & Bukti Temuan";
 
         GameObject descDetailObj = new GameObject("Text_ItemDesc", typeof(RectTransform), typeof(TextMeshProUGUI));
@@ -1125,7 +1138,7 @@ public class DetectiveNotebookUI : MonoBehaviour
         itemDetailDescText = descDetailObj.GetComponent<TextMeshProUGUI>();
         if (font != null) itemDetailDescText.font = font;
         itemDetailDescText.fontSize = 11f;
-        itemDetailDescText.color = new Color(0.32f, 0.22f, 0.14f, 0.95f); // Sepia Brown
+        itemDetailDescText.color = new Color(0.06f, 0.06f, 0.06f, 1f);
         itemDetailDescText.enableWordWrapping = true;
         itemDetailDescText.text = "Klik salah satu item di atas untuk membaca deskripsi dan fungsinya.";
 
@@ -1202,7 +1215,7 @@ public class DetectiveNotebookUI : MonoBehaviour
             if (font != null) taskTitleTexts[i].font = font;
             taskTitleTexts[i].fontSize = 11.5f;
             taskTitleTexts[i].fontStyle = FontStyles.Bold;
-            taskTitleTexts[i].color = new Color(0.18f, 0.10f, 0.04f, 1f);
+            taskTitleTexts[i].color = new Color(0.05f, 0.05f, 0.05f, 1f);
             taskTitleTexts[i].text = "Target Tugas";
 
             // Deskripsi / Petunjuk Task
@@ -1218,7 +1231,7 @@ public class DetectiveNotebookUI : MonoBehaviour
             taskDescTexts[i] = descObj.GetComponent<TextMeshProUGUI>();
             if (font != null) taskDescTexts[i].font = font;
             taskDescTexts[i].fontSize = 10f;
-            taskDescTexts[i].color = new Color(0.30f, 0.18f, 0.10f, 0.95f);
+            taskDescTexts[i].color = new Color(0.06f, 0.06f, 0.06f, 1f);
             taskDescTexts[i].enableWordWrapping = true;
             taskDescTexts[i].overflowMode = TextOverflowModes.Ellipsis;
             taskDescTexts[i].text = "Petunjuk misi investigasi";

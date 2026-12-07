@@ -68,42 +68,50 @@ public class NPC2Character : MonoBehaviour
 
     [Header("Isi Dialog NPC 2 (Dapat Diedit Manual di Inspector)")]
     [TextArea(2, 4)]
-    [Tooltip("Dialog saat menjaga koper (11:00 - 11:15)")]
+    [Tooltip("Dialog pertama saat menjaga koper")]
     [SerializeField] private string[] normalDialogue = new string[]
     {
-        "Selamat siang, Mas. Koper kulit di bawah meja ini milik saya ya.",
-        "Jangan sembarangan disentuh ya Mas, isinya dokumen penting dan barang berharga!"
+        "Eh—iya, ada apa ya, Mas? Maaf, kursi di sebelah sini sudah ada barang saya.",
+        "...Ah, koper ini? Bukan apa-apa kok, cuma barang titipan keluarga. Tolong jangan terlalu dekat ya, saya kurang nyaman."
+    };
+
+    [TextArea(2, 4)]
+    [Tooltip("Dialog kedua jika pemain kembali mengajak bicara sebelum dia ke toilet")]
+    [SerializeField] private string[] secondVisitDialogue = new string[]
+    {
+        "Lho, Mas balik lagi? Saya kan sudah bilang tadi, tidak ada apa-apa di sini.",
+        "(Merapatkan koper ke kakinya sambil melirik cemas) Memangnya ada perlu apa sampai terus memperhatikan barang orang?"
     };
 
     [TextArea(2, 4)]
     [Tooltip("Dialog saat mendekati waktu ke toilet (5 menit sebelum ke toilet)")]
     [SerializeField] private string[] stomachAcheDialogue = new string[]
     {
-        "Aduh Mas... dari tadi perut saya melilit sekali gara-gara makan sambal di stasiun sebelumnya.",
-        "Kayaknya sekitar jam 11:15 nanti saya harus izin ke toilet belakang sebentar nih..."
+        "Aduh... maaf Mas, perut saya dari tadi melilit tidak karuan gara-gara makan pedas sebelum naik...",
+        "(Menghela napas gelisah sambil memeriksa gembok kopernya) Rasanya tidak tahan lagi... saya harus sebentar ke toilet belakang, walau rasanya berat meninggalkan koper ini."
     };
 
     [TextArea(2, 4)]
     [Tooltip("Dialog saat mendapati koper terbuka (Gagal)")]
     [SerializeField] private string[] panicStolenDialogue = new string[]
     {
-        "PENCURIII!! KOPER SAYA DIBUKA ORANG!!",
-        "KONDEKTUR!! TOLONG ADA PENCURI DI GERBONG 2!!"
+        "ASTAGA!! KENAPA KOPER SAYA TERBUKA?!",
+        "KONDEKTUR!! ADA YANG MEMBONGKAR BARANG SAYA DI GERBONG 2!!"
     };
 
     [TextArea(2, 4)]
     [Tooltip("Dialog saat kembali dari toilet & koper aman")]
     [SerializeField] private string[] safeReturnDialogue = new string[]
     {
-        "Huft... segarnya setelah ke toilet.",
-        "Syukurlah koper saya tetap tertutup rapi dan aman di tempatnya."
+        "(Mengembuskan napas lega sambil meraba gembok koper) Syukurlah... masih terkunci rapat, posisinya juga tidak bergeser.",
+        "Perjalanan malam ini terasa ganjil sekali, Mas. Sebaiknya kita tidak usah terlalu mencampuri urusan masing-masing ya."
     };
 
     [TextArea(2, 4)]
     [Tooltip("Dialog setelah puzzle selesai terpecahkan")]
     [SerializeField] private string[] solvedDialogue = new string[]
     {
-        "Kereta ini nyaman sekali ya, Mas. Perjalanan masih panjang, nikmati saja pemandangan di luar jendela."
+        "Saya cuma ingin kereta ini segera sampai tujuan... itu saja. Tolong jangan tanya-tanya soal koper itu lagi."
     };
 
     [Header("Batas Kesabaran Bertanya (Maks 3 Kali)")]
@@ -114,18 +122,18 @@ public class NPC2Character : MonoBehaviour
     [Tooltip("Dialog peringatan saat pemain bertanya ke-3 kalinya (Peringatan sebelum lapor)")]
     [SerializeField] private string[] warningDialogue = new string[]
     {
-        "Mas... dari tadi kok bolak-balik nanya saya terus ya?",
-        "Tolong jangan ganggu saya terus Mas, saya sedang fokus menjaga koper saya.",
-        "Kalau Mas nanya sekali lagi tanpa alasan jelas, saya laporkan ke Kondektur ya!"
+        "Mas... jujur saja, kamu sebenarnya mau apa sih dari tadi bolak-balik ke kursi ini?!",
+        "Ini barang pribadi saya, tidak ada urusannya dengan kamu!",
+        "Sekali lagi kamu berdiri dekat-dekat sini sambil tanya macam-macam, saya panggil Kondektur sekarang juga!"
     };
 
     [TextArea(2, 4)]
     [Tooltip("Dialog kemarahan saat pemain bertanya lebih dari 3 kali -> Berteriak & Lapor Kondektur")]
     [SerializeField] private string[] angryDialogue = new string[]
     {
-        "Mas ini benar-benar mencurigakan sekali!!",
-        "Pasti Mas berniat jahat mau mencuri koper saya kan?!",
-        "KONDEKTUR!! TOLONG ADA ORANG MENCURIGAKAN MAU MENCOPET DI GERBONG 2!!"
+        "Sudah keterlaluan kamu! Dari tadi mengincar koper saya terus ya?!",
+        "Jangan harap kamu bisa mengambil apa pun dari dalam sini!!",
+        "KONDEKTUR!! TOLONG KE GERBONG 2! ADA PENUMPANG MENCURIGAKAN DI SINI!!"
     };
 
     [TextArea(2, 4)]
@@ -172,10 +180,39 @@ public class NPC2Character : MonoBehaviour
             interactionPrompt.SetActive(false);
         }
 
-        // Sinkronisasi teks dialog sakit perut jika masih memakai teks lama
-        if (stomachAcheDialogue != null && stomachAcheDialogue.Length > 1 && stomachAcheDialogue[1].Contains("sebentar lagi saya harus izin"))
+        // Sinkronisasi teks dialog lama yang tersimpan di Scene agar memakai versi dialog natural terbaru
+        if (normalDialogue != null && normalDialogue.Length > 0 && normalDialogue[0].Contains("Koper kulit di bawah meja ini milik saya"))
         {
-            stomachAcheDialogue[1] = "Kayaknya sekitar jam 11:15 nanti saya harus izin ke toilet belakang sebentar nih...";
+            normalDialogue = new string[]
+            {
+                "Eh—iya, ada apa ya, Mas? Maaf, kursi di sebelah sini sudah ada barang saya.",
+                "...Ah, koper ini? Bukan apa-apa kok, cuma barang titipan keluarga. Tolong jangan terlalu dekat ya, saya kurang nyaman."
+            };
+        }
+        if (stomachAcheDialogue != null && stomachAcheDialogue.Length > 1 && (stomachAcheDialogue[1].Contains("sebentar lagi saya harus izin") || stomachAcheDialogue[1].Contains("sekitar jam 11:15")))
+        {
+            stomachAcheDialogue = new string[]
+            {
+                "Aduh... maaf Mas, perut saya dari tadi melilit tidak karuan gara-gara makan pedas sebelum naik...",
+                "(Menghela napas gelisah sambil memeriksa gembok kopernya) Rasanya tidak tahan lagi... saya harus sebentar ke toilet belakang, walau rasanya berat meninggalkan koper ini."
+            };
+        }
+        if (warningDialogue != null && warningDialogue.Length > 0 && warningDialogue[0].Contains("bolak-balik nanya saya terus"))
+        {
+            warningDialogue = new string[]
+            {
+                "Mas... jujur saja, kamu sebenarnya mau apa sih dari tadi bolak-balik ke kursi ini?!",
+                "Ini barang pribadi saya, tidak ada urusannya dengan kamu!",
+                "Sekali lagi kamu berdiri dekat-dekat sini sambil tanya macam-macam, saya panggil Kondektur sekarang juga!"
+            };
+        }
+        if (safeReturnDialogue != null && safeReturnDialogue.Length > 0 && safeReturnDialogue[0].Contains("Huft... segarnya"))
+        {
+            safeReturnDialogue = new string[]
+            {
+                "(Mengembuskan napas lega sambil meraba gembok koper) Syukurlah... masih terkunci rapat, posisinya juga tidak bergeser.",
+                "Perjalanan malam ini terasa ganjil sekali, Mas. Sebaiknya kita tidak usah terlalu mencampuri urusan masing-masing ya."
+            };
         }
 
         // Muat sprite visual Ibu-ibu jika belum diset
@@ -479,7 +516,7 @@ public class NPC2Character : MonoBehaviour
         }
         else
         {
-            // JAM NORMAL (11:00 - 11:15): Penjagaan koper biasa
+            // JAM NORMAL (sebelum fase sakit perut): Gunakan dialog berbeda pada kunjungan ke-1 vs ke-2 agar terasa natural
             Sprite thought = thoughtBubbleIcon;
 #if UNITY_EDITOR
             if (thought == null)
@@ -487,8 +524,11 @@ public class NPC2Character : MonoBehaviour
                 thought = UnityEditor.AssetDatabase.LoadAssetAtPath<Sprite>("Assets/Aset/Koper.png");
             }
 #endif
-            Sprite portrait = dialoguePortrait ?? sittingSprite;
-            NPCDialogueUI.Show(characterName, normalDialogue, portrait, thought);
+            Sprite portrait = (talkCount >= 2 && altSittingSprite != null) ? altSittingSprite : (dialoguePortrait ?? sittingSprite);
+            string[] lines = (talkCount >= 2 && secondVisitDialogue != null && secondVisitDialogue.Length > 0)
+                ? secondVisitDialogue
+                : normalDialogue;
+            NPCDialogueUI.Show(characterName, lines, portrait, thought);
         }
     }
 

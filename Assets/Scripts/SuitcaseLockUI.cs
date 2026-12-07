@@ -64,6 +64,7 @@ public class SuitcaseLockUI : MonoBehaviour
     private Action onUnlockSuccessCallback;
     public static bool IsOpen { get; private set; } = false;
     private int openedFrame = -1;
+    private int wrongAttemptsInVisit = 0;
 
     public DialTumbler Tumbler1 => tumbler1;
     public DialTumbler Tumbler2 => tumbler2;
@@ -145,6 +146,11 @@ public class SuitcaseLockUI : MonoBehaviour
 
     private void OnDialRotated()
     {
+        if (IsOpen)
+        {
+            AudioManager.Instance?.PlayLockClickSFX();
+        }
+
         if (statusText != null)
         {
             statusText.text = "Putar 3 roda angka untuk memasukkan kode rahasia";
@@ -199,6 +205,7 @@ public class SuitcaseLockUI : MonoBehaviour
 
         IsOpen = true;
         openedFrame = Time.frameCount;
+        wrongAttemptsInVisit = 0;
 
         // Kunci gerakan pemain saat membuka puzzle gembok
         PlayerController2D player = FindObjectOfType<PlayerController2D>();
@@ -257,6 +264,7 @@ public class SuitcaseLockUI : MonoBehaviour
         if (currentCode == targetCode)
         {
             // SUCCESS!
+            AudioManager.Instance?.PlaySuccessSFX();
             if (statusText != null)
             {
                 statusText.text = "KLIK! KODE BENAR! GEMBOK KOPER TERBUKA!";
@@ -282,7 +290,20 @@ public class SuitcaseLockUI : MonoBehaviour
         else
         {
             // WRONG CODE
-            if (statusText != null)
+            wrongAttemptsInVisit++;
+            GameProgressionManager.Instance?.RegisterWrongLockAttempt();
+            AudioManager.Instance?.PlayErrorBuzzSFX();
+
+            if (wrongAttemptsInVisit >= 3)
+            {
+                TimerUI.Instance?.AdvanceInGameMinutes(0.5f);
+                if (statusText != null)
+                {
+                    statusText.text = "Suara gembok berisik membuang waktu (+30 detik)! Periksa Poster Rute di dinding Gerbong 2.";
+                    statusText.color = new Color(1f, 0.4f, 0.25f, 1f);
+                }
+            }
+            else if (statusText != null)
             {
                 statusText.text = "Kombinasi Salah! Coba cari petunjuk angka di sekitar gerbong penumpang.";
                 statusText.color = new Color(1f, 0.35f, 0.35f, 1f); // Merah peringatan

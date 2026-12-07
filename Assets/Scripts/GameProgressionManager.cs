@@ -52,6 +52,12 @@ public class GameProgressionManager : MonoBehaviour
     [Tooltip("Pintu Masinis di Gerbong 3 telah dibuka (Mini-game 2) -> Trigger Ending")]
     public bool isEngineDoorUnlocked = false;
 
+    [Header("--- Statistik Playthrough & Loop ---")]
+    public int loopCount = 1;
+    public int wrongWireCutsInRun = 0;
+    public int wrongLockAttemptsInRun = 0;
+    public float totalPlaySeconds = 0f;
+
     /// <summary>
     /// Gunting hanya bisa diambil jika pemain sudah sampai ke task mengecoh kondektur
     /// (yaitu sudah memiliki Senter & Kunci Masinis, atau sudah dalam misi pemadaman listrik).
@@ -109,6 +115,14 @@ public class GameProgressionManager : MonoBehaviour
         {
             NPC2Manager.Instance.OnTimeUpdated -= HandleTimeUpdated;
             NPC2Manager.Instance.OnLoopResetTriggered -= HandleLoopReset;
+        }
+    }
+
+    private void Update()
+    {
+        if (TimerUI.Instance != null && !OpeningCutsceneUI.IsPlaying && !GameEndingUI.IsOpen)
+        {
+            totalPlaySeconds += Time.unscaledDeltaTime;
         }
     }
 
@@ -191,11 +205,23 @@ public class GameProgressionManager : MonoBehaviour
         OnEngineDoorUnlockedChanged?.Invoke(isEngineDoorUnlocked);
     }
 
+    public void RegisterWrongWireCut() => wrongWireCutsInRun++;
+    public void RegisterWrongLockAttempt() => wrongLockAttemptsInRun++;
+
+    public void ResetRunStatsForNewGame()
+    {
+        loopCount = 1;
+        wrongWireCutsInRun = 0;
+        wrongLockAttemptsInRun = 0;
+        totalPlaySeconds = 0f;
+    }
+
     /// <summary>
     /// Mengatur ulang seluruh progres game saat siklus waktu mengulang ke jam 11:00
     /// </summary>
     public void HandleLoopReset(string reason)
     {
+        loopCount++;
         currentTime = 1100f;
         hasExploredCarriages = false;
         hasReadNPC1Note = false;

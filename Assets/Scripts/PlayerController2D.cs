@@ -253,8 +253,11 @@ public class PlayerController2D : MonoBehaviour
 
     private void Update()
     {
-        // 0. Kunci input jika cutscene, pop-up dialog/barang/buku catatan sedang terbuka atau saat transisi gerbong
-        if (OpeningCutsceneUI.IsPlaying || ItemPopupUI.IsOpen || NPCDialogueUI.IsOpen || DetectiveNotebookUI.IsOpen || IsMovementLocked)
+        // 0. Kunci input jika main menu, cutscene, stealth hide, atau pop-up sedang terbuka
+        if (MainMenuUI.IsOpen || OpeningCutsceneUI.IsPlaying || StealthHideManager.IsHiding ||
+            ItemPopupUI.IsOpen || NPCDialogueUI.IsOpen || DetectiveNotebookUI.IsOpen ||
+            SuitcaseLockUI.IsOpen || WireCutMinigameUI.IsOpen || EngineLockMinigameUI.IsOpen ||
+            GameEndingUI.IsOpen || IsMovementLocked)
         {
             horizontalInput = 0f;
             UpdateAnimations();

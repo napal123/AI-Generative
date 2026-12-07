@@ -146,11 +146,36 @@ public class TrainRoutePoster : MonoBehaviour
     }
 
     /// <summary>
+    /// Mengembalikan isi poster rute dengan menyisipkan kode gembok dinamis dari NPC2Manager.
+    /// </summary>
+    public string GetFormattedPosterContent()
+    {
+        string activeCode = (NPC2Manager.Instance != null && !string.IsNullOrEmpty(NPC2Manager.Instance.SecretCode))
+            ? NPC2Manager.Instance.SecretCode
+            : "852";
+
+        string dashedCode = activeCode.Length == 3
+            ? $"{activeCode[0]}-{activeCode[1]}-{activeCode[2]}"
+            : activeCode;
+
+        string formatted = posterContent
+            .Replace("[KODE: 852]", $"[KODE: {activeCode}]")
+            .Replace("8-5-2", dashedCode)
+            .Replace("852", activeCode);
+
+        return formatted;
+    }
+
+    /// <summary>
     /// Membuka pop-up UI inspeksi poster yang menampilkan kode rute stasiun
     /// </summary>
     public void InspectPoster()
     {
-        Debug.Log("[Poster] Pemain memeriksa Poster Rute Kereta. Petunjuk kode: 852");
+        string dynamicContent = GetFormattedPosterContent();
+        string activeCode = (NPC2Manager.Instance != null && !string.IsNullOrEmpty(NPC2Manager.Instance.SecretCode))
+            ? NPC2Manager.Instance.SecretCode
+            : "852";
+        Debug.Log($"[Poster] Pemain memeriksa Poster Rute Kereta. Petunjuk kode: {activeCode}");
 
         Sprite iconToShow = posterSprite;
         if (iconToShow == null)
@@ -160,13 +185,13 @@ public class TrainRoutePoster : MonoBehaviour
         }
 
         // 1. Tampilkan pop-up dialog petunjuk secara modular
-        ItemPopupUI.Show(posterTitle, posterContent, iconToShow);
+        ItemPopupUI.Show(posterTitle, dynamicContent, iconToShow);
 
         // 2. Masukkan catatan/kode rute ke dalam inventaris pemain
         InventoryUI inv = InventoryUI.Instance ?? FindObjectOfType<InventoryUI>(true);
         if (inv != null)
         {
-            inv.AddItem(posterTitle, posterContent, iconToShow);
+            inv.AddItem(posterTitle, dynamicContent, iconToShow);
         }
     }
 

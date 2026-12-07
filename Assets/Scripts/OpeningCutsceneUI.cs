@@ -118,8 +118,13 @@ public class OpeningCutsceneUI : MonoBehaviour
 
     private IEnumerator DelayedPlay()
     {
-        // Tunggu 1 frame agar sistem lain (Timer, Player) selesai inisialisasi Start()
+        // Tunggu 1 frame agar sistem lain (MainMenu, Timer, Player) selesai inisialisasi Start()
         yield return null;
+        if (MainMenuUI.IsMainMenuShowing)
+        {
+            if (cutsceneRoot != null) cutsceneRoot.SetActive(false);
+            yield break;
+        }
         PlayCutscene();
     }
 

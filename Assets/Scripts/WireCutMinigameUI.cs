@@ -42,6 +42,8 @@ public class WireClickReceiver : MonoBehaviour, IPointerClickHandler, IPointerEn
 
     public void OnPointerEnter(PointerEventData eventData)
     {
+        if (minigameUI != null && minigameUI.IsWireCut(wireIndex)) return;
+
         if (targetImage != null && hasOriginal)
         {
             // Efek highlight saat mouse melintas di atas kabel
@@ -56,6 +58,8 @@ public class WireClickReceiver : MonoBehaviour, IPointerClickHandler, IPointerEn
 
     public void OnPointerExit(PointerEventData eventData)
     {
+        if (minigameUI != null && minigameUI.IsWireCut(wireIndex)) return;
+
         if (targetImage != null && hasOriginal)
         {
             targetImage.color = originalColor;
@@ -64,13 +68,11 @@ public class WireClickReceiver : MonoBehaviour, IPointerClickHandler, IPointerEn
 }
 
 /// <summary>
-/// UI Pop-up Mini-Game 1: Potong Kabel (Gerbong Mekanik).
-/// Sesuai spesifikasi GDD:
-/// - Tampilan close-up panel listrik berisi beberapa jalur kabel berwarna.
-/// - Hanya kabel dengan pola garis putus-putus (Dashed Lines) yang dapat dipotong.
-/// - Dilengkapi klik langsung (mouse) dan shortcut keyboard (angka 1, 2, 3, 4).
-/// - Saat kabel putus-putus dipotong: kabel terputus, voltase anjlok 0V,
-///   lampu seluruh gerbong mati total (isPowerCut = true), dan Kondektur terpancing (isConductorLured = true).
+/// UI Pop-up Mini-Game 1: Puzzle Deduksi Panel Listrik (Gerbong Mekanik).
+/// - Setiap kabel menampilkan nomor [1]-[4] dan nilai beban voltasenya (misal 30V, 45V, 70V, 80V).
+/// - Tanpa label "PILIH INI": pemain harus memutus TEPAT 2 kabel yang jumlah voltasenya
+///   menurunkan beban panel tepat ke 0V (sesuai target voltmeter panel).
+/// - Salah memotong kabel memicu korsleting (+1 menit penalti) dan memicu fail pada 2x kesalahan.
 /// </summary>
 public class WireCutMinigameUI : MonoBehaviour
 {
@@ -81,12 +83,17 @@ public class WireCutMinigameUI : MonoBehaviour
     {
         public string wireName;
         public Color wireColor;
+        [Tooltip("True jika kabel ini merupakan bagian dari pasangan target pengurang voltase")]
         public bool isDashedCutTarget;
+        public int voltageValue;
         public Button wireButton;
         public Image wireImageTop;
         public Image wireImageBottom;
+        public TextMeshProUGUI numberTMP;
         public GameObject dashedIndicator;
         public TextMeshProUGUI dashedTMP;
+        public TextMeshProUGUI badgeTMP;
+        public GameObject cutGapObj;
         public bool isCut = false;
     }
 
@@ -103,11 +110,36 @@ public class WireCutMinigameUI : MonoBehaviour
 
     [Header("Status Mini-Game")]
     [SerializeField] private bool isCompleted = false;
+    [SerializeField] private bool randomizePerLoop = true;
+    [SerializeField] private int requiredCuts = 2;
+    [SerializeField] private int targetVoltageSum = 110;
+
+    private int wrongCutAttempts = 0;
+    private const int MaxWrongCuts = 2;
+    private int cutVoltageSoFar = 0;
+    private int cutsMadeCount = 0;
+    private bool hasRandomizedThisLoop = false;
+    private bool isResolvingCutSequence = false;
 
     private Action onMinigameSuccess;
     private Action onMinigameClosed;
 
+    private static readonly int[][] VoltagePresets = new int[][]
+    {
+        new int[] { 110, 30, 45, 70, 80 }, // 30 + 80 = 110
+        new int[] { 100, 25, 40, 60, 85 }, // 40 + 60 = 100
+        new int[] { 120, 35, 50, 70, 95 }, // 50 + 70 = 120
+        new int[] { 90,  20, 35, 55, 80 }, // 35 + 55 = 90
+        new int[] { 130, 40, 55, 75, 95 }, // 55 + 75 = 130
+        new int[] { 140, 30, 60, 80, 95 }  // 60 + 80 = 140
+    };
+
     public static bool IsOpen => Instance != null && Instance.panelRoot != null && Instance.panelRoot.activeSelf;
+
+    public bool IsWireCut(int wireIndex)
+    {
+        return wireIndex >= 0 && wireIndex < wires.Count && wires[wireIndex] != null && wires[wireIndex].isCut;
+    }
 
     private void Awake()
     {
@@ -219,19 +251,33 @@ public class WireCutMinigameUI : MonoBehaviour
         if (isPowerAlreadyCut)
         {
             isCompleted = true;
-            if (wires.Count > 2) wires[2].isCut = true;
+            cutsMadeCount = requiredCuts;
+            cutVoltageSoFar = targetVoltageSum;
+            foreach (var w in wires)
+            {
+                if (w != null && w.isDashedCutTarget) w.isCut = true;
+            }
         }
         else
         {
             isCompleted = false;
-            foreach (var w in wires) w.isCut = false;
+            if (!hasRandomizedThisLoop)
+            {
+                RandomizeWireLayout();
+                hasRandomizedThisLoop = true;
+            }
         }
 
+        EnsurePanelTextSettings();
+        EnsureWireVisualBadges();
         RebindWireButtons();
+
+        PlayerController2D player = FindObjectOfType<PlayerController2D>();
+        if (player != null) player.SetMovementLocked(true);
 
         panelRoot.SetActive(true);
         UpdateStatusVisual();
-        Debug.Log("[WireCutMinigame] UI Potong Kabel Panel Listrik dibuka.");
+        Debug.Log($"[WireCutMinigame] UI Panel Listrik dibuka (Target: {targetVoltageSum}V dengan {requiredCuts} kabel).");
     }
 
     /// <summary>
@@ -299,6 +345,12 @@ public class WireCutMinigameUI : MonoBehaviour
             panelRoot.SetActive(false);
         }
 
+        PlayerController2D player = FindObjectOfType<PlayerController2D>();
+        if (player != null && !NPCDialogueUI.IsOpen && !ItemPopupUI.IsOpen && !SuitcaseLockUI.IsOpen && !EngineLockMinigameUI.IsOpen)
+        {
+            player.SetMovementLocked(false);
+        }
+
         onMinigameClosed?.Invoke();
     }
 
@@ -307,25 +359,32 @@ public class WireCutMinigameUI : MonoBehaviour
     /// </summary>
     public void OnWireClicked(int wireIndex)
     {
-        Debug.Log($"[WireCutMinigame] OnWireClicked dipanggil untuk kabel indeks: {wireIndex}");
-
-        if (isCompleted)
-        {
-            Debug.Log("[WireCutMinigame] Listrik sudah padam, kabel utama telah terpotong.");
-            return;
-        }
-
+        if (isCompleted || isResolvingCutSequence) return;
         if (wireIndex < 0 || wireIndex >= wires.Count) return;
 
         WireData wire = wires[wireIndex];
-        if (wire.isCut) return;
+        if (wire == null || wire.isCut) return;
 
-        // KASUS 1: KABEL YANG BENAR (Bertanda Garis Putus-Putus / Dashed Lines)
+        // KASUS 1: KABEL MERUPAKAN BAGIAN DARI PASANGAN TARGET PENURUN VOLTASE
         if (wire.isDashedCutTarget)
         {
-            StartCoroutine(CutCorrectWireRoutine(wire));
+            wire.isCut = true;
+            cutsMadeCount++;
+            cutVoltageSoFar += wire.voltageValue;
+            ApplyWireCutVisual(wire, wireIndex, true);
+
+            if (cutsMadeCount < requiredCuts)
+            {
+                AudioManager.Instance?.PlayLockClickSFX();
+                UpdateStatusVisual();
+            }
+            else
+            {
+                isCompleted = true;
+                StartCoroutine(CutCorrectWireRoutine(wire));
+            }
         }
-        // KASUS 2: KABEL YANG SALAH (Solid)
+        // KASUS 2: KABEL YANG SALAH (MEMICU KORSLETING)
         else
         {
             StartCoroutine(WrongWireWarningRoutine(wire));
@@ -333,132 +392,389 @@ public class WireCutMinigameUI : MonoBehaviour
     }
 
     /// <summary>
-    /// Eksekusi pemotongan kabel target yang benar
+    /// Eksekusi pemotongan akhir saat seluruh beban target berhasil diturunkan ke 0V
     /// </summary>
     private IEnumerator CutCorrectWireRoutine(WireData wire)
     {
-        wire.isCut = true;
+        isResolvingCutSequence = true;
         isCompleted = true;
 
-        // Efek visual kabel terputus (memendek sehingga terbentuk celah renggang di tengah)
-        if (wire.wireImageTop != null) wire.wireImageTop.rectTransform.sizeDelta = new Vector2(18f, 65f);
-        if (wire.wireImageBottom != null) wire.wireImageBottom.rectTransform.sizeDelta = new Vector2(18f, 65f);
-        
-        // Ubah teks indikator putus-putus menjadi BZZZT / TERPUTUS
-        if (wire.dashedTMP != null)
-        {
-            wire.dashedTMP.text = "[ BZZZT!! ]\nTERPUTUS";
-            wire.dashedTMP.color = new Color(1f, 0.4f, 0.2f, 1f);
-        }
-        else if (wire.dashedIndicator != null)
-        {
-            wire.dashedIndicator.SetActive(false);
-        }
-
-        // Update indikator status voltase mati
         if (voltmeterTMP != null)
         {
-            voltmeterTMP.text = "VOLTASE: 0 VOLT (PADAM)";
+            voltmeterTMP.text = "BEBAN PANEL: 0V (MATI TOTAL!)";
             voltmeterTMP.color = new Color(1f, 0.3f, 0.3f, 1f);
         }
         if (voltmeterLight != null) voltmeterLight.color = new Color(0.9f, 0.2f, 0.2f, 1f);
         if (statusTMP != null)
         {
-            statusTMP.text = "[ BZZZT!! KABEL GENERATOR TERPUTUS! ]\nLISTRIK SELURUH GERBONG PADAM TOTAL!";
-            statusTMP.color = new Color(1f, 0.3f, 0.3f, 1f);
+            statusTMP.text = $"[ BZZZT!! BEBAN {targetVoltageSum}V -> 0V TERCAPAI! ]\nLISTRIK SELURUH GERBONG PADAM TOTAL!";
+            statusTMP.color = new Color(0.45f, 1f, 0.55f, 1f);
         }
 
-        Debug.Log("[WireCutMinigame] KABEL HIJAU PUTUS-PUTUS BERHASIL DIPOTONG! Mematikan lampu kereta...");
+        Debug.Log($"[WireCutMinigame] Kombinasi kabel {targetVoltageSum}V berhasil dipotong! Mematikan lampu kereta...");
+        AudioManager.Instance?.PlayPowerDownSFX();
 
-        // 1. Matikan lampu kereta secara global via TrainLightingManager
         if (TrainLightingManager.Instance != null)
         {
             TrainLightingManager.Instance.TriggerPowerCut();
         }
 
-        // 2. Update logic flags terpusat GDD
         if (GameProgressionManager.Instance != null)
         {
             GameProgressionManager.Instance.SetPowerCut(true);
             GameProgressionManager.Instance.SetConductorLured(true);
         }
 
-        // 3. Pancing AI Kondektur menuju Ruang Mekanik
         ConductorAI conductor = FindObjectOfType<ConductorAI>();
         if (conductor != null)
         {
             conductor.LureToMechanic();
         }
 
-        yield return new WaitForSeconds(1.5f);
+        yield return new WaitForSeconds(1.4f);
 
-        // Tampilkan Banner Informasi
         ScreenFader fader = ScreenFader.Instance ?? FindObjectOfType<ScreenFader>();
         if (fader != null)
         {
             fader.ShowBanner("LAMPU MATI TOTAL! KONDEKTUR BERGEGAS MENUJU RUANG MEKANIK!");
         }
 
+        isResolvingCutSequence = false;
         onMinigameSuccess?.Invoke();
         CloseMinigameUI();
     }
 
     /// <summary>
-    /// Peringatan saat pemain mengklik kabel yang salah
+    /// Peringatan & penalti saat pemain memotong kabel yang salah
     /// </summary>
     private IEnumerator WrongWireWarningRoutine(WireData wire)
     {
+        isResolvingCutSequence = true;
+        wrongCutAttempts++;
+        GameProgressionManager.Instance?.RegisterWrongWireCut();
+        AudioManager.Instance?.PlayErrorBuzzSFX();
+
+        // Penalti waktu +1 menit in-game akibat percikan korsleting
+        TimerUI.Instance?.AdvanceInGameMinutes(1f);
+
+        if (wrongCutAttempts >= MaxWrongCuts)
+        {
+            if (statusTMP != null)
+            {
+                statusTMP.text = $"[!] KORSLETING FATAL ({wrongCutAttempts}/{MaxWrongCuts})! ALARM BERBUNYI!\nKondektur mendengar suara ledakan panel listrik!";
+                statusTMP.color = new Color(1f, 0.25f, 0.25f, 1f);
+            }
+
+            yield return new WaitForSeconds(1.25f);
+            isResolvingCutSequence = false;
+            CloseMinigameUI();
+            NPC2Manager.Instance?.TriggerFail("KORSLETING BESAR! Alarm panel listrik memanggil Kondektur!");
+            yield break;
+        }
+
         if (statusTMP != null)
         {
-            string oldText = statusTMP.text;
-            Color oldColor = statusTMP.color;
+            statusTMP.text = $"[!] KORSLETING! {wire.wireName.ToUpper()} ({wire.voltageValue}V) bukan pasangan tepat untuk {targetVoltageSum}V!\n(+1 Menit Terbuang | Kesalahan {wrongCutAttempts}/{MaxWrongCuts})";
+            statusTMP.color = new Color(1f, 0.72f, 0.2f, 1f);
 
-            statusTMP.text = $"[!] {wire.wireName.ToUpper()} BUKAN KABEL GENERATOR!\nHanya potong kabel HIJAU bertanda garis putus-putus (Dashed Line)!";
-            statusTMP.color = new Color(1f, 0.75f, 0.2f, 1f);
-
-            yield return new WaitForSeconds(1.6f);
+            yield return new WaitForSeconds(1.75f);
+            isResolvingCutSequence = false;
 
             if (!isCompleted)
             {
-                statusTMP.text = oldText;
-                statusTMP.color = oldColor;
+                UpdateStatusVisual();
             }
+        }
+        else
+        {
+            isResolvingCutSequence = false;
         }
     }
 
     private void UpdateStatusVisual()
     {
+        int remainingVoltage = Mathf.Max(0, targetVoltageSum - cutVoltageSoFar);
+        int remainingCuts = Mathf.Max(0, requiredCuts - cutsMadeCount);
+
         if (voltmeterTMP != null)
         {
-            voltmeterTMP.text = isCompleted ? "VOLTASE: 0 VOLT (PADAM)" : "VOLTASE: 220 VOLT (AKTIF)";
-            voltmeterTMP.color = isCompleted ? new Color(1f, 0.3f, 0.3f, 1f) : new Color(0.4f, 0.95f, 0.5f, 1f);
+            voltmeterTMP.text = isCompleted
+                ? "BEBAN PANEL: 0V (PADAM)"
+                : $"TARGET PUTUS: {targetVoltageSum}V  |  SISA: {remainingVoltage}V ({remainingCuts} KABEL)  |  SALAH: {wrongCutAttempts}/{MaxWrongCuts}";
+            voltmeterTMP.color = isCompleted
+                ? new Color(1f, 0.35f, 0.35f, 1f)
+                : (cutsMadeCount > 0 ? new Color(1f, 0.85f, 0.3f, 1f) : new Color(0.4f, 0.95f, 0.55f, 1f));
         }
+
         if (voltmeterLight != null)
         {
             voltmeterLight.color = isCompleted ? new Color(0.9f, 0.2f, 0.2f, 1f) : new Color(0.2f, 0.9f, 0.3f, 1f);
         }
+
         if (statusTMP != null)
         {
-            statusTMP.text = isCompleted 
-                ? "[ KABEL TERPUTUS - SISTEM LISTRIK OFFLINE ]"
-                : "Klik KABEL HIJAU bertanda PUTUS-PUTUS (atau tekan tombol [3]) untuk memotong!";
-            statusTMP.color = isCompleted ? new Color(1f, 0.3f, 0.3f, 1f) : new Color(0.9f, 0.85f, 0.7f, 1f);
+            if (isCompleted)
+            {
+                statusTMP.text = "[ KABEL TERPUTUS - SISTEM LISTRIK OFFLINE ]";
+                statusTMP.color = new Color(1f, 0.35f, 0.35f, 1f);
+            }
+            else if (cutsMadeCount > 0)
+            {
+                statusTMP.text = $"Bagus! 1 kabel terputus ({cutVoltageSoFar}V). Potong 1 kabel lagi bernilai {remainingVoltage}V!";
+                statusTMP.color = new Color(0.95f, 0.88f, 0.45f, 1f);
+            }
+            else
+            {
+                statusTMP.text = $"ATURAN PANEL: Hitung & potong TEPAT 2 KABEL yang jumlah voltasenya = {targetVoltageSum}V untuk menjatuhkan daya ke 0V!";
+                statusTMP.color = new Color(0.9f, 0.86f, 0.72f, 1f);
+            }
         }
 
-        // Terapkan visual kabel terputus jika sudah completed
-        if (wires.Count > 2)
+        for (int i = 0; i < wires.Count; i++)
         {
-            WireData target = wires[2];
-            if (isCompleted && target != null)
+            WireData w = wires[i];
+            if (w == null) continue;
+            ApplyWireCutVisual(w, i, w.isCut);
+        }
+    }
+
+    public void RandomizeWireLayout()
+    {
+        if (wires == null || wires.Count < 4) return;
+
+        int presetIdx = randomizePerLoop ? UnityEngine.Random.Range(0, VoltagePresets.Length) : 0;
+        int[] preset = VoltagePresets[presetIdx];
+        targetVoltageSum = preset[0];
+
+        int[] voltages = new int[] { preset[1], preset[2], preset[3], preset[4] };
+        if (randomizePerLoop)
+        {
+            for (int i = voltages.Length - 1; i > 0; i--)
             {
-                if (target.wireImageTop != null) target.wireImageTop.rectTransform.sizeDelta = new Vector2(18f, 65f);
-                if (target.wireImageBottom != null) target.wireImageBottom.rectTransform.sizeDelta = new Vector2(18f, 65f);
-                if (target.dashedTMP != null)
+                int j = UnityEngine.Random.Range(0, i + 1);
+                int tmp = voltages[i];
+                voltages[i] = voltages[j];
+                voltages[j] = tmp;
+            }
+        }
+
+        Color[] palette = new Color[]
+        {
+            new Color(0.92f, 0.22f, 0.22f, 1f),
+            new Color(0.25f, 0.55f, 0.95f, 1f),
+            new Color(0.22f, 0.85f, 0.40f, 1f),
+            new Color(0.95f, 0.85f, 0.20f, 1f)
+        };
+        string[] baseColorNames = new string[] { "Kabel Merah", "Kabel Biru", "Kabel Hijau", "Kabel Kuning" };
+
+        int[] colorOrder = new int[] { 0, 1, 2, 3 };
+        bool hasAutoSplitImages = wires[0].wireImageTop != null;
+        if (randomizePerLoop && hasAutoSplitImages)
+        {
+            for (int i = colorOrder.Length - 1; i > 0; i--)
+            {
+                int j = UnityEngine.Random.Range(0, i + 1);
+                int tmp = colorOrder[i];
+                colorOrder[i] = colorOrder[j];
+                colorOrder[j] = tmp;
+            }
+        }
+
+        for (int i = 0; i < wires.Count; i++)
+        {
+            int pIdx = colorOrder[i % colorOrder.Length];
+            WireData w = wires[i];
+            w.wireColor = palette[pIdx];
+            w.wireName = $"{baseColorNames[pIdx]} [{i + 1}]";
+            w.voltageValue = voltages[i % voltages.Length];
+            w.isDashedCutTarget = false;
+            w.isCut = false;
+
+            if (w.wireImageTop != null) w.wireImageTop.color = w.wireColor;
+            if (w.wireImageBottom != null) w.wireImageBottom.color = w.wireColor;
+            if (w.numberTMP == null && w.wireButton != null)
+            {
+                Transform numTr = w.wireButton.transform.Find("Wire_Num");
+                if (numTr != null) w.numberTMP = numTr.GetComponent<TextMeshProUGUI>();
+            }
+            if (w.numberTMP != null)
+            {
+                w.numberTMP.text = $"[{i + 1}]";
+                w.numberTMP.color = w.wireColor;
+            }
+        }
+
+        // Tandai pasangan unik 2 kabel yang jumlah voltasenya tepat = targetVoltageSum
+        for (int a = 0; a < wires.Count; a++)
+        {
+            for (int b = a + 1; b < wires.Count; b++)
+            {
+                if (wires[a].voltageValue + wires[b].voltageValue == targetVoltageSum)
                 {
-                    target.dashedTMP.text = "[ BZZZT!! ]\nTERPUTUS";
-                    target.dashedTMP.color = new Color(1f, 0.4f, 0.2f, 1f);
+                    wires[a].isDashedCutTarget = true;
+                    wires[b].isDashedCutTarget = true;
+                    break;
                 }
             }
+        }
+
+        EnsureWireVisualBadges();
+    }
+
+    private void EnsurePanelTextSettings()
+    {
+        if (voltmeterTMP != null)
+        {
+            voltmeterTMP.enableWordWrapping = true;
+            voltmeterTMP.fontSize = Mathf.Min(voltmeterTMP.fontSize, 16f);
+            RectTransform vRT = voltmeterTMP.rectTransform;
+            if (vRT != null && vRT.sizeDelta.x < 560f)
+            {
+                vRT.sizeDelta = new Vector2(580f, Mathf.Max(vRT.sizeDelta.y, 44f));
+            }
+        }
+
+        if (statusTMP != null)
+        {
+            statusTMP.enableWordWrapping = true;
+            statusTMP.fontSize = Mathf.Min(statusTMP.fontSize, 15f);
+            RectTransform sRT = statusTMP.rectTransform;
+            if (sRT != null && sRT.sizeDelta.x < 560f)
+            {
+                sRT.sizeDelta = new Vector2(580f, Mathf.Max(sRT.sizeDelta.y, 60f));
+            }
+        }
+    }
+
+    private void EnsureWireVisualBadges()
+    {
+        for (int i = 0; i < wires.Count; i++)
+        {
+            WireData w = wires[i];
+            if (w == null) continue;
+
+            // Sembunyikan petunjuk putus-putus lama agar tidak membocorkan jawaban
+            if (w.dashedIndicator != null) w.dashedIndicator.SetActive(false);
+
+            if (w.wireButton == null) continue;
+
+            Transform oldDash = w.wireButton.transform.Find("Dashed_Indicator");
+            if (oldDash != null) oldDash.gameObject.SetActive(false);
+
+            // Buat badge angka & nilai Volt pada setiap kabel
+            if (w.badgeTMP == null)
+            {
+                Transform badgeTr = w.wireButton.transform.Find("Wire_Voltage_Badge");
+                GameObject badgeObj = badgeTr != null
+                    ? badgeTr.gameObject
+                    : new GameObject("Wire_Voltage_Badge", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
+                badgeObj.transform.SetParent(w.wireButton.transform, false);
+
+                RectTransform bRT = badgeObj.GetComponent<RectTransform>();
+                bRT.anchorMin = new Vector2(0.5f, 0.5f);
+                bRT.anchorMax = new Vector2(0.5f, 0.5f);
+                bRT.anchoredPosition = new Vector2(0f, 52f);
+                bRT.sizeDelta = new Vector2(96f, 52f);
+
+                Image bImg = badgeObj.GetComponent<Image>();
+                bImg.color = new Color(0.06f, 0.08f, 0.12f, 0.93f);
+                bImg.raycastTarget = false;
+
+                Outline bOut = badgeObj.GetComponent<Outline>() ?? badgeObj.AddComponent<Outline>();
+                bOut.effectColor = new Color(0.88f, 0.72f, 0.30f, 0.9f);
+                bOut.effectDistance = new Vector2(1.8f, -1.8f);
+
+                Transform txtTr = badgeObj.transform.Find("Text_Voltage");
+                GameObject txtObj = txtTr != null ? txtTr.gameObject : new GameObject("Text_Voltage", typeof(RectTransform));
+                txtObj.transform.SetParent(badgeObj.transform, false);
+                RectTransform tRT = txtObj.GetComponent<RectTransform>();
+                tRT.anchorMin = Vector2.zero;
+                tRT.anchorMax = Vector2.one;
+                tRT.sizeDelta = new Vector2(-6f, -4f);
+
+                TextMeshProUGUI tmp = txtObj.GetComponent<TextMeshProUGUI>() ?? txtObj.AddComponent<TextMeshProUGUI>();
+                tmp.fontSize = 15f;
+                tmp.fontStyle = FontStyles.Bold;
+                tmp.alignment = TextAlignmentOptions.Center;
+                tmp.color = Color.white;
+                tmp.raycastTarget = false;
+                w.badgeTMP = tmp;
+            }
+
+            // Buat overlay efek kabel terputus
+            if (w.cutGapObj == null)
+            {
+                Transform gapTr = w.wireButton.transform.Find("Wire_Cut_Gap");
+                GameObject gapObj = gapTr != null
+                    ? gapTr.gameObject
+                    : new GameObject("Wire_Cut_Gap", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
+                gapObj.transform.SetParent(w.wireButton.transform, false);
+
+                RectTransform gRT = gapObj.GetComponent<RectTransform>();
+                gRT.anchorMin = new Vector2(0.5f, 0.5f);
+                gRT.anchorMax = new Vector2(0.5f, 0.5f);
+                gRT.anchoredPosition = new Vector2(0f, -12f);
+                gRT.sizeDelta = new Vector2(114f, 38f);
+
+                Image gImg = gapObj.GetComponent<Image>();
+                gImg.color = new Color(0.09f, 0.10f, 0.14f, 0.98f);
+                gImg.raycastTarget = false;
+
+                Outline gOut = gapObj.GetComponent<Outline>() ?? gapObj.AddComponent<Outline>();
+                gOut.effectColor = new Color(1f, 0.42f, 0.18f, 0.95f);
+                gOut.effectDistance = new Vector2(2f, -2f);
+
+                Transform gtTr = gapObj.transform.Find("Text_Cut");
+                GameObject gtObj = gtTr != null ? gtTr.gameObject : new GameObject("Text_Cut", typeof(RectTransform));
+                gtObj.transform.SetParent(gapObj.transform, false);
+                RectTransform gtRT = gtObj.GetComponent<RectTransform>();
+                gtRT.anchorMin = Vector2.zero;
+                gtRT.anchorMax = Vector2.one;
+                gtRT.sizeDelta = Vector2.zero;
+
+                TextMeshProUGUI gTMP = gtObj.GetComponent<TextMeshProUGUI>() ?? gtObj.AddComponent<TextMeshProUGUI>();
+                gTMP.text = "[ BZZZT! PUTUS ]";
+                gTMP.fontSize = 12f;
+                gTMP.fontStyle = FontStyles.Bold;
+                gTMP.alignment = TextAlignmentOptions.Center;
+                gTMP.color = new Color(1f, 0.55f, 0.22f, 1f);
+                gTMP.raycastTarget = false;
+
+                w.cutGapObj = gapObj;
+            }
+
+            ApplyWireCutVisual(w, i, w.isCut);
+        }
+    }
+
+    private void ApplyWireCutVisual(WireData w, int index, bool cut)
+    {
+        if (w == null) return;
+
+        if (w.dashedIndicator != null) w.dashedIndicator.SetActive(false);
+
+        if (w.wireImageTop != null)
+            w.wireImageTop.rectTransform.sizeDelta = new Vector2(18f, cut ? 65f : 105f);
+        if (w.wireImageBottom != null)
+            w.wireImageBottom.rectTransform.sizeDelta = new Vector2(18f, cut ? 65f : 105f);
+
+        if (w.wireImageTop == null && w.wireButton != null)
+        {
+            Image wireArt = w.wireButton.GetComponent<Image>();
+            if (wireArt != null)
+            {
+                wireArt.color = cut ? new Color(0.42f, 0.42f, 0.42f, 0.85f) : Color.white;
+            }
+        }
+
+        if (w.cutGapObj != null) w.cutGapObj.SetActive(cut);
+
+        if (w.badgeTMP != null)
+        {
+            w.badgeTMP.text = cut
+                ? $"[{index + 1}] PUTUS\n(-{w.voltageValue}V)"
+                : $"[{index + 1}]\n{w.voltageValue}V";
+            w.badgeTMP.color = cut ? new Color(1f, 0.55f, 0.25f, 1f) : new Color(0.95f, 0.96f, 0.98f, 1f);
         }
     }
 
@@ -468,19 +784,20 @@ public class WireCutMinigameUI : MonoBehaviour
     public void ResetMinigame()
     {
         isCompleted = false;
+        isResolvingCutSequence = false;
+        wrongCutAttempts = 0;
+        cutVoltageSoFar = 0;
+        cutsMadeCount = 0;
+        hasRandomizedThisLoop = false;
 
         foreach (var w in wires)
         {
+            if (w == null) continue;
             w.isCut = false;
-            if (w.wireImageTop != null) w.wireImageTop.rectTransform.sizeDelta = new Vector2(18f, 105f);
-            if (w.wireImageBottom != null) w.wireImageBottom.rectTransform.sizeDelta = new Vector2(18f, 105f);
-            if (w.dashedIndicator != null) w.dashedIndicator.SetActive(w.isDashedCutTarget);
-            if (w.dashedTMP != null)
-            {
-                w.dashedTMP.text = "- - [POTONG] - -\nPILIH INI";
-                w.dashedTMP.color = new Color(1f, 1f, 1f, 0.95f);
-            }
         }
+
+        RandomizeWireLayout();
+        hasRandomizedThisLoop = true;
 
         UpdateStatusVisual();
         if (panelRoot != null) panelRoot.SetActive(false);
@@ -668,42 +985,39 @@ public class WireCutMinigameUI : MonoBehaviour
             numTMP.color = wireColors[i];
             numTMP.raycastTarget = false;
 
-            // Indikator Garis Putus-Putus (Hanya untuk Kabel Target)
-            GameObject dashObj = null;
-            TextMeshProUGUI dTMP = null;
-            if (isDashed)
-            {
-                Transform dEx = wBtnObj.transform.Find("Dashed_Indicator");
-                dashObj = dEx != null ? dEx.gameObject : new GameObject("Dashed_Indicator", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
-                dashObj.transform.SetParent(wBtnObj.transform, false);
-                RectTransform dRT = dashObj.GetComponent<RectTransform>();
-                dRT.anchoredPosition = new Vector2(0f, 0f);
-                dRT.sizeDelta = new Vector2(100f, 48f);
+            // Indikator Garis Putus-Putus (dibuat pada semua kabel agar acak posisi per loop tetap berjalan mulus)
+            Transform dEx = wBtnObj.transform.Find("Dashed_Indicator");
+            GameObject dashObj = dEx != null ? dEx.gameObject : new GameObject("Dashed_Indicator", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
+            dashObj.transform.SetParent(wBtnObj.transform, false);
+            RectTransform dRT = dashObj.GetComponent<RectTransform>();
+            dRT.anchoredPosition = new Vector2(0f, 0f);
+            dRT.sizeDelta = new Vector2(100f, 48f);
 
-                Image dImg = dashObj.GetComponent<Image>();
-                dImg.color = new Color(0.08f, 0.25f, 0.12f, 0.95f);
-                dImg.raycastTarget = true;
+            Image dImg = dashObj.GetComponent<Image>();
+            dImg.color = new Color(0.08f, 0.25f, 0.12f, 0.95f);
+            dImg.raycastTarget = true;
 
-                Outline dOutline = dashObj.GetComponent<Outline>() ?? dashObj.AddComponent<Outline>();
-                dOutline.effectColor = new Color(0.2f, 0.9f, 0.4f, 0.95f);
-                dOutline.effectDistance = new Vector2(2f, -2f);
+            Outline dOutline = dashObj.GetComponent<Outline>() ?? dashObj.AddComponent<Outline>();
+            dOutline.effectColor = new Color(0.2f, 0.9f, 0.4f, 0.95f);
+            dOutline.effectDistance = new Vector2(2f, -2f);
 
-                Transform dtEx = dashObj.transform.Find("Text_Dash");
-                GameObject dtObj = dtEx != null ? dtEx.gameObject : new GameObject("Text_Dash", typeof(RectTransform));
-                dtObj.transform.SetParent(dashObj.transform, false);
-                RectTransform dtRT = dtObj.GetComponent<RectTransform>();
-                dtRT.anchorMin = Vector2.zero;
-                dtRT.anchorMax = Vector2.one;
-                dtRT.sizeDelta = Vector2.zero;
+            Transform dtEx = dashObj.transform.Find("Text_Dash");
+            GameObject dtObj = dtEx != null ? dtEx.gameObject : new GameObject("Text_Dash", typeof(RectTransform));
+            dtObj.transform.SetParent(dashObj.transform, false);
+            RectTransform dtRT = dtObj.GetComponent<RectTransform>();
+            dtRT.anchorMin = Vector2.zero;
+            dtRT.anchorMax = Vector2.one;
+            dtRT.sizeDelta = Vector2.zero;
 
-                dTMP = dtObj.GetComponent<TextMeshProUGUI>() ?? dtObj.AddComponent<TextMeshProUGUI>();
-                dTMP.text = "- - [POTONG] - -\nPILIH INI";
-                dTMP.fontSize = 12;
-                dTMP.fontStyle = FontStyles.Bold;
-                dTMP.alignment = TextAlignmentOptions.Center;
-                dTMP.color = Color.white;
-                dTMP.raycastTarget = false;
-            }
+            TextMeshProUGUI dTMP = dtObj.GetComponent<TextMeshProUGUI>() ?? dtObj.AddComponent<TextMeshProUGUI>();
+            dTMP.text = "";
+            dTMP.fontSize = 12;
+            dTMP.fontStyle = FontStyles.Bold;
+            dTMP.alignment = TextAlignmentOptions.Center;
+            dTMP.color = Color.white;
+            dTMP.raycastTarget = false;
+
+            dashObj.SetActive(false);
 
             // Pasang WireClickReceiver
             WireClickReceiver rootRecv = wBtnObj.GetComponent<WireClickReceiver>() ?? wBtnObj.AddComponent<WireClickReceiver>();
@@ -733,6 +1047,7 @@ public class WireCutMinigameUI : MonoBehaviour
                 wireButton = btn,
                 wireImageTop = wtImg,
                 wireImageBottom = wbImg,
+                numberTMP = numTMP,
                 dashedIndicator = dashObj,
                 dashedTMP = dTMP,
                 isCut = false
@@ -752,7 +1067,7 @@ public class WireCutMinigameUI : MonoBehaviour
         sRT.sizeDelta = new Vector2(-40f, 50f);
 
         TextMeshProUGUI sTMP = sObj.GetComponent<TextMeshProUGUI>() ?? sObj.AddComponent<TextMeshProUGUI>();
-        sTMP.text = "Klik KABEL HIJAU bertanda PUTUS-PUTUS (atau tekan tombol [3]) untuk memotong!";
+        sTMP.text = "Hitung & potong 2 KABEL yang jumlah voltasenya menurunkan daya panel tepat ke 0V!";
         sTMP.fontSize = 15;
         sTMP.alignment = TextAlignmentOptions.Center;
         sTMP.color = new Color(0.9f, 0.85f, 0.7f, 1f);

@@ -85,7 +85,6 @@ public class ScissorItem : MonoBehaviour
             if (!canCollect)
             {
                 ItemPopupUI.Show(itemName, 
-                    
                     "Saat ini aku belum membutuhkannya. Biarkan tetap berada di atas meja.");
                 return;
             }
